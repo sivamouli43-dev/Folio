@@ -45,7 +45,7 @@ Admin → Circulation → Issue book assigns a copy to a registered student or f
 
 Pre-existing or imported issued copies without borrowers are unassigned. Return them through Manage books → Copies. They are excluded from overdue counts.
 
-This preview seeds the requested mprasad administrator with a password hash. Remove the demo seed and rotate the account password before deployment. Faculty self-registration does not verify institutional affiliation.
+This preview seeds the requested mprasad administrator with a password hash. Remove the demo seed and rotate the account password before deployment. Faculty applications require admin review. Administrators should verify affiliation before approval.
 
 ## Syllabus recommendations
 
@@ -57,4 +57,10 @@ semantic.py combines normalized vector similarity with exact phrase matches. Est
 
 The included catalog.json contains 4,993 distinct ISBN-13 records from the [Library of Congress 2016 MARC distribution](https://archive.org/details/marc_loc_2016), BooksAll parts 40–42. Records store ISBN, title, primary creator or responsibility statement, publisher, publication year, subjects, selected contents, LCCN and call number. The catalog links to each source record. MARC fields 020, 245, 100/110, 260/264, 008, 650, 505, 001 and 050 supply those values. ISBN-10 values were converted to ISBN-13. Subjects are topic labels. Contents are selected headings, which may include sections or essays. They are not complete chapter lists. Titles are predominantly English-language computing, math, engineering, business and economics books from a historical snapshot, not a comprehensive current college collection.
 
-collection_data.py loads the new titles once. No local inventory is assumed. Admins can add holdings with Manage books → Copies. Changing an ISBN breaks the link to edition-specific metadata. The catalog-index.npz file holds quantized embeddings for titles, topics and headings. Run python build_index.py from this directory to regenerate it after changing catalog.json. No uploads are saved in the index.
+collection_data.py loads the new titles once. A one-time migration adds three available sample copies to each title without holdings. Existing inventory is preserved. Admins can add holdings with Manage books → Copies. Changing an ISBN breaks the link to edition-specific metadata. The catalog-index.npz file holds quantized embeddings for titles, topics and headings. Run python build_index.py from this directory to regenerate it after changing catalog.json. No uploads are saved in the index.
+
+## Faculty approvals and filters
+
+Students register immediately. Faculty requests are stored separately with a password hash. Admin dashboard and Members show pending requests, refreshed every 15 seconds while visible. Approval creates the account and removes the request in one transaction. Declining removes the request and allows reapplication. Existing accounts are unchanged.
+
+Browse books and Manage books combine keyword search with partial subject and author matches, category and availability. Categories use Library of Congress classification prefixes for the expanded catalog, Computer science for the seven starter titles and the subject for additional manual entries. An available title has at least one available copy. The initial 15,007 copies are demonstration inventory only.

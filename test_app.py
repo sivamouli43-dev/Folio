@@ -132,3 +132,32 @@ class TestCatalog(unittest.TestCase):
         data=dict(id=records[0][0],action='more',count=2,csrf='test')
         self.assertEqual(client.post('/admin/catalog',data=data).status_code,200)
         self.assertEqual(len(client.get('/admin/catalog?id='+data['id']).json),2)
+
+    def test_faculty_review(self):
+        from app import connect
+        user=app.test_client()
+        admin=app.test_client()
+        with connect() as db:
+            db.execute('DELETE FROM faculty_requests')
+            db.execute("INSERT INTO users VALUES('A01','Admin','Library','admin','unused')")
+        with admin.session_transaction() as s:
+            s.update(uid='A01',csrf='review')
+        with user.session_transaction() as s:
+            s['csrf']='test'
+        data=dict(uid='FAC22',role='faculty',name='Test',department='CS',password='sample-password',csrf='test')
+        for decision in ('reject','approve'):
+            self.assertEqual(user.post('/register',data=data).location,'/')
+            self.assertIn(b'awaiting admin approval',user.post('/',data=data).data)
+            with connect() as db:
+                self.assertIsNone(db.execute("SELECT id FROM users WHERE id='FAC22'").fetchone())
+            with user.session_transaction() as s:
+                s['uid']='ST101'
+            self.assertEqual(user.get('/admin/requests').status_code,403)
+            with user.session_transaction() as s:
+                s.pop('uid')
+            req=admin.get('/admin/requests').json[0]
+            self.assertNotIn('password_hash',req)
+            result=admin.post('/admin/requests',data=dict(csrf='review',decision=decision,request_id=req['request_id']))
+            self.assertEqual(result.location,'/admin')
+            self.assertEqual(admin.get('/admin/requests').json,[])
+        self.assertEqual(user.post('/',data=data).location,'/faculty')

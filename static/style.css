@@ -90,3 +90,17 @@ article>.printCover{margin-bottom:18px}
 details{margin-top:18px;line-height:1.6;font-size:14px}summary{cursor:pointer;color:#105844;font-weight:bold}
 @media(max-width:1050px){.thumb .printCover{height:115px;font-size:10px;padding:7px}}
 @media(max-width:690px){.thumb .printCover{height:90px;font-size:8px;padding:5px}.thumb .printCover span{font-size:5px}}
+.success,.badge{color:#105844;background:#e3f2e9;border-radius:10px;padding:14px}
+main>.success{margin:20px 4.5%}
+.badge{padding:8px 13px;font-size:13px;font-weight:bold}
+.review,.filters{background:white;padding:20px;border:1px solid #dce6df;border-radius:15px;overflow-wrap:anywhere}
+.filters{margin:22px 0}
+.filters h3{margin:0;font-size:17px}
+.filters .toolbar{margin:0 0 15px}
+.filters .toolbar button{color:#11654d;font-size:14px}
+.criteria{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;gap:12px;align-items:end}
+.criteria label{display:block;padding:0;border:none;background:none;width:100%;font-size:13px;color:#42554f;font-weight:bold}
+.criteria input,.criteria select{width:100%;margin:7px 0 0;padding:10px;border:1px solid #cfdbd5;border-radius:8px;background:white;color:#223932;font:14px Arial;height:42px}
+.criteria :focus-visible{outline:2px solid #26795c}
+.criteria .primary{height:42px;justify-content:center}
+@media(max-width:1110px){.criteria{grid-template-columns:repeat(2,minmax(0,1fr))}.criteria .primary{grid-column:1/-1}.review{padding:14px}.filters{padding:16px}}

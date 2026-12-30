@@ -36,10 +36,10 @@ function render(){
  <div class=hero><h2>${faculty?'Build a course reading list':'Syllabus recommendations'}</h2><p>Upload your syllabus to discover books matched to each unit and topic in your course.</p><button class=primary onclick="upload()">${icon('upload')} Upload syllabus</button></div>
  <div class=row><h2>${results.length?"Recommended for you":"Computer science picks"}</h2><button onclick="go(${results.length?2:1})">View all ${icon('arrow-right')}</button></div>`+grid(results.length?[...new Map(results.flatMap(r=>r.books).map(b=>[b.isbn,b])).values()].slice(0,4):books.slice(0,4))
  if(page===1){
- const list=books.filter(b=>q.value.trim().toLowerCase().split(/\s+/).every(w=>[b.title,b.author,b.subject,b.isbn,b.topics,...(b.contents||[])].join(' ').toLowerCase().includes(w)))
+ const list=books.filter(b=>matchesFilters(b)&&q.value.trim().toLowerCase().split(/\s+/).every(w=>[b.title,b.author,b.subject,b.isbn,b.topics,...(b.contents||[])].join(' ').toLowerCase().includes(w)))
  if(admin)html=management(list);else {
  if(offset>=list.length)offset=0
- html+=`<p>${list.length.toLocaleString('en-US')} titles · Search titles, authors, topics and chapter headings.</p>
+ html+=filterPanel()+`<p>${list.length.toLocaleString('en-US')} ${list.length===1?'title':'titles'} · Search titles, authors, topics and chapter headings.</p>
  <div class=toolbar><span>${list.length?offset+1:0}–${Math.min(offset+20,list.length)} of ${list.length}</span><div class=actions>${paging(list)}</div></div>`+grid(list.slice(offset,offset+20))+'<div class=row>'+paging(list)+'</div>'
  }
  }
@@ -49,6 +49,7 @@ function render(){
  const members=directory.childElementCount
  const free=books.reduce((n,b)=>n+b.free,0),total=books.reduce((n,b)=>n+b.total,0)
  html=page===0?`<h1>Admin dashboard</h1><div class=toolbar><p>Library overview</p><button class=primary onclick="go(1)">Manage books →</button></div><div class=grid>${[['Book titles',books.length],['Available copies',free],['Issued copies',total-free],['Members',members]].map(([name,n])=>`<div class=stats>${name}<h2>${n}</h2></div>`).join('')}</div><div class=row><h2>Recent registrations</h2><button onclick="go(2)">All members →</button></div>`:'<h1>Members</h1>'
+ html=page===0?html.replace('<div class=row><h2>Recent registrations','<div id=requests></div><div class=row><h2>Recent registrations'):html+'<div id=requests></div>'
  html+=Array.from(directory.children).slice(0,page===0?5:members).map(x=>x.outerHTML).join('')
  }
  if(page===2&&!admin)html=syllabusPage()
@@ -60,6 +61,7 @@ function render(){
  html=html.replace(marker,loanSummary()+marker)
  }
  content.innerHTML=html
+ if(admin)drawRequests()
  document.querySelectorAll('.history span').forEach((s,i)=>s.textContent=recent[i])
  lucide.createIcons()
 }
@@ -109,7 +111,7 @@ function management(list){
  return `<div class=toolbar><h1>Manage books</h1><div class=actions>
  <button class=outline onclick="importBooks()">${icon('upload')} Import books</button>
  <button class=primary onclick="editor()">${icon('plus')} Add book</button></div></div>
- <p role=status>${safe(notice)||list.length+' titles · '+list.reduce((n,b)=>n+b.total,0)+' copies'}</p>
+ ${filterPanel()}<p role=status>${safe(notice)||list.length+' titles · '+list.reduce((n,b)=>n+b.total,0)+' copies'}</p>
  <div class=inventory><div class="entry heading"><span>Book</span><span>Subject</span><span>Availability</span><span>Actions</span></div>
  ${list.slice(offset,offset+20).map(b=>`<div class=entry>
  <button class=title onclick="detail('${b.isbn}')">${cover(b)}<span>${safe(b.title)}<em>${safe(b.author)}</em><em>ISBN ${b.isbn}</em></span></button>
@@ -214,7 +216,7 @@ async function issue(id='',number=0){
  await refreshLibrary()
  const choices=books.filter(b=>b.free)
  if(!choices.length||!ledger.members.length)return modal('<p>A registered borrower and an available copy are required.</p>')
- formBox('Issue book',`<label>Book<select name=titleId required onchange="loadCopies()">${choices.map(b=>`<option value="${b.isbn}" ${id===b.isbn?'selected':''}>${safe(b.title)} · ${b.isbn}</option>`).join('')}</select></label>
+ formBox('Issue book',`<label>Find a title or ISBN<input type=search placeholder="Filter available books" oninput="filterChoices(this.value)"></label><label>Book<select name=titleId required onchange="loadCopies()">${choices.map(b=>`<option value="${b.isbn}" ${id===b.isbn?'selected':''}>${safe(b.title)} · ${b.isbn}</option>`).join('')}</select></label>
  <label>Available copy<select name=number required></select></label>
  <label>Borrower<select name=borrower required><option value="">Select student or faculty</option>${ledger.members.map((m,i)=>`<option value="${safe(m.id)}">${safe(m.name)} · ${safe(m.id)} (${m.role})</option>`).join('')}</select></label>
  <label>Due date<input type=date name=due required min="${ledger.today}" value="${ledger.defaultDue}"></label>`,'issue',id,'Issue book')
@@ -234,7 +236,15 @@ function acceptReturn(id,n){
  formBox('Return book',`<p>${safe(bookBy(id).title)} · Copy #${n}</p><p>${l?safe(l.name)+' · '+safe(l.borrower)+'<br>Due '+formatDay(l.due):'No borrower recorded. This will make the copy available.'}</p>
  <input type=hidden name=number value="${n}"><input type=hidden name=loan value="${l?.id||''}">`,'return',id,'Confirm return')
 }
-window.addEventListener('focus',()=>{if(!dialog.open)refreshLibrary().then(render)})
+window.addEventListener('focus',async()=>{
+ if(dialog.open)return
+ await refreshLibrary()
+ if(dialog.open)return
+ const form=document.querySelector('.filters')
+ const draft=form?new FormData(form):null
+ render()
+ if(draft)for(const [key,value] of draft)document.querySelector('.filters').elements[key].value=value
+})
 
 let activeUnit=0
 async function sampleTopics(form){
@@ -262,4 +272,67 @@ function syllabusPage(){
  <span class="status ${b.free?'':'out'}">${availability(b)}</span>
  <button class=outline onclick="detail('${b.isbn}')">View details →</button></div></div>`
  }).join('')||'<p>No close matches in the current catalog. Try more specific topics.</p>'}`
+}
+
+let pendingFaculty=[],filters={}
+async function updateRequests(){
+ if(!admin||document.hidden)return
+ const r=await fetch('/admin/requests')
+ if(r.redirected)return location.replace('/')
+ if(!r.ok)return
+ const data=await r.json()
+ if(JSON.stringify(data)!==JSON.stringify(pendingFaculty)){
+  pendingFaculty=data
+  drawRequests()
+ }
+}
+function drawRequests(){
+ const target=document.getElementById('requests')
+ if(!target)return
+ target.innerHTML=`<div class="row"><h2>Faculty requests</h2><span class=badge>${pendingFaculty.length} pending</span></div>
+ ${pendingFaculty.map(m=>`<form method=post action="/admin/requests" class="review toolbar">
+ <input type=hidden name=csrf value="${csrf}"><input type=hidden name=request_id value="${m.request_id}">
+ <div>${safe(m.name)} · ${safe(m.id)}<em>${safe(m.department)} · Requested ${safe(m.submitted.slice(0,10))}</em></div>
+ <div class=actions><button class="outline danger" name=decision value=reject onclick="return confirm('Decline this request? The applicant can reapply.')">Decline</button>
+ <button class=primary name=decision value=approve>Approve</button></div></form>`).join('')||'<p>No faculty requests awaiting review.</p>'}`
+}
+if(admin){
+ updateRequests()
+ setInterval(updateRequests,15000)
+ window.addEventListener('focus',updateRequests)
+}
+function matchesFilters(b){
+ return (!filters.subject||b.subject.toLowerCase().includes(filters.subject.toLowerCase()))&&
+ (!filters.author||b.author.toLowerCase().includes(filters.author.toLowerCase()))&&
+ (!filters.category||b.category===filters.category)&&
+ (!filters.stock||(filters.stock==='Available'?b.free>0:b.free===0))
+}
+function filterPanel(){
+ const select=(k,name,options)=>`<label>${name}<select name="${k}"><option value="">All</option>${options.map(v=>`<option ${filters[k]===v?'selected':''}>${safe(v)}</option>`).join('')}</select></label>`
+ return `<form class=filters onsubmit="event.preventDefault();applyFilters(this)">
+ <div class=toolbar><h3>Search filters</h3><button type=button onclick="q.value='';applyFilters()">Clear all</button></div>
+ <div class=criteria>
+ ${['subject','author'].map(k=>`<label>${k==='author'?'Author':'Subject'}<input type=text name="${k}" value="${safe(filters[k]||'')}" placeholder="${k==='author'?'Name or surname':'Any subject'}" list="${k}Options" oninput="suggestValues(this)" autocomplete=off><datalist id="${k}Options"></datalist></label>`).join('')}
+ ${select('category','Category',[...new Set(books.map(b=>b.category))].sort())}
+ ${select('stock','Availability',['Available','Unavailable'])}
+ <button class=primary>Apply filters</button></div></form>`
+}
+function suggestValues(input){
+ const terms=new Set(),term=input.value.trim().toLowerCase()
+ for(const b of books){
+  const v=b[input.name]
+  if(v.toLowerCase().includes(term))terms.add(v)
+  if(terms.size===15)break
+ }
+ input.list.innerHTML=[...terms].map(v=>`<option value="${safe(v)}"></option>`).join('')
+}
+function applyFilters(form){
+ filters=form?Object.fromEntries(new FormData(form)):{}
+ for(const key of Object.keys(filters))filters[key]=filters[key].trim()
+ offset=0;notice='';render()
+}
+function filterChoices(text){
+ const select=dialog.querySelector('[name=titleId]')
+ select.innerHTML=books.filter(b=>b.free&&(b.title+' '+b.isbn).toLowerCase().includes(text.toLowerCase())).map(b=>`<option value="${b.isbn}">${safe(b.title)} · ${b.isbn}</option>`).join('')||'<option value="">No matching books</option>'
+ loadCopies()
 }

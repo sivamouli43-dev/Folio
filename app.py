@@ -36,6 +36,15 @@ with connect() as db:
 
 
     install(db)
+    if db.execute("INSERT OR IGNORE INTO initialized VALUES(3)").rowcount:
+        db.execute("""INSERT INTO copies(isbn,number,available)
+                      SELECT b.isbn,n.number,1 FROM books b
+                      CROSS JOIN (SELECT 1 number UNION ALL SELECT 2 UNION ALL SELECT 3) n
+                      WHERE NOT EXISTS(SELECT 1 FROM copies c WHERE c.isbn=b.isbn)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS faculty_requests(
+        request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,department TEXT NOT NULL,
+        password_hash TEXT NOT NULL, submitted TEXT DEFAULT CURRENT_TIMESTAMP)""")
 
 @app.get('/books')
 def books():
@@ -71,7 +80,7 @@ def match():
 from semantic import recommend
 import secrets
 import click
-from flask import session, g, render_template, redirect, abort
+from flask import flash, session, g, render_template, redirect, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app.config.update(SECRET_KEY=secrets.token_hex(32), SESSION_COOKIE_SAMESITE='Lax',
@@ -151,6 +160,12 @@ def home():
                          (request.form['uid'].strip(),request.form['role'])).fetchone()
         if u and check_password_hash(u['password_hash'],request.form['password']):
             return sign_in(u['id'],u['role'])
+        if request.form['role']=='faculty':
+            with connect() as db:
+                pending=db.execute('SELECT password_hash FROM faculty_requests WHERE id=?',
+                                   (request.form['uid'].strip(),)).fetchone()
+            if pending and check_password_hash(pending[0],request.form['password']):
+                return render_template('auth.html',pending=True)
         error='Check your role, college ID and password.'
     return render_template('auth.html',error=error)
 
@@ -169,12 +184,22 @@ def register():
             error='Enter your name, department and a password of 10–128 characters.'
         else:
             try:
+                verifier=generate_password_hash(password)
                 with connect() as db:
-                    db.execute('INSERT INTO users VALUES(?,?,?,?,?)',
-                               (uid,name,dept,role,generate_password_hash(password)))
+                    db.execute('BEGIN IMMEDIATE')
+                    if db.execute('SELECT 1 FROM faculty_requests WHERE id=?',(uid,)).fetchone():
+                        raise sqlite3.IntegrityError
+                    if role=='faculty':
+                        if db.execute('SELECT 1 FROM users WHERE id=?',(uid,)).fetchone():
+                            raise sqlite3.IntegrityError
+                        db.execute('INSERT INTO faculty_requests(id,name,department,password_hash) VALUES(?,?,?,?)',
+                                   (uid,name,dept,verifier))
+                        flash('Faculty request sent. You can sign in once an administrator approves it.')
+                        return redirect('/')
+                    db.execute('INSERT INTO users VALUES(?,?,?,?,?)',(uid,name,dept,role,verifier))
                 return sign_in(uid,role)
             except sqlite3.IntegrityError:
-                error='That college ID is already registered.'
+                error='That college ID is already registered or pending approval.'
     return render_template('auth.html',register=True,error=error)
 
 @app.post('/logout')
@@ -363,3 +388,31 @@ def loans():
         records=[dict(r) for r in rows]
         members=[dict(r) for r in db.execute("SELECT id,name,role FROM users WHERE role!='admin' ORDER BY name")] if admin else []
     return dict(records=records,members=members,today=today.isoformat(),defaultDue=(today+timedelta(days=14)).isoformat())
+
+
+@app.route('/admin/requests',methods=['GET','POST'])
+def faculty_requests():
+    if g.user['role']!='admin':
+        abort(403)
+    with connect() as db:
+        if request.method=='GET':
+            return [dict(row) for row in db.execute(
+                'SELECT request_id,id,name,department,submitted FROM faculty_requests ORDER BY request_id')]
+        decision=request.form.get('decision')
+        if decision not in ('approve','reject'):
+            abort(400)
+        db.execute('BEGIN IMMEDIATE')
+        rid=request.form['request_id']
+        row=db.execute('SELECT * FROM faculty_requests WHERE request_id=?',(rid,)).fetchone()
+        if not row:
+            flash('Another administrator already reviewed this request.')
+        else:
+            if decision=='approve':
+                if db.execute('SELECT 1 FROM users WHERE id=?',(row['id'],)).fetchone():
+                    flash('An account already exists for this ID. Review the pending request.')
+                    return redirect('/admin')
+                db.execute("INSERT INTO users VALUES(?,?,?,'faculty',?)",
+                           (row['id'],row['name'],row['department'],row['password_hash']))
+            db.execute('DELETE FROM faculty_requests WHERE request_id=?',(rid,))
+            flash(row['name']+(' was approved.' if decision=='approve' else ' was declined.'))
+    return redirect('/admin')
