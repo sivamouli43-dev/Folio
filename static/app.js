@@ -25,7 +25,7 @@ function grid(list){
  <div class=card><button class=book onclick="detail('${b.isbn}')">
  <div class=cover>${cover(b)}</div>
  <h3>${safe(b.title)}</h3><em>${safe(b.author)}</em>
- <span class="status ${b.free?'':'out'}">${b.free?b.free+' of '+b.total+' available':'All copies issued'}</span>
+ <span class="status ${b.free?'':'out'}">${availability(b)}</span>
  ${b.hits?'<span class=hits>Matched · '+safe(b.hits.join(', '))+'</span>':''}</button>
  <button aria-label="Save ${safe(b.title)}" aria-pressed="${saved.includes(b.isbn)}" class="save ${saved.includes(b.isbn)?'saved':''}" onclick="toggle('${b.isbn}')">${icon('bookmark')}</button></div>`).join('')}</div>`:'<p>No matching books. Try a different topic or search term.</p>'
 }
@@ -36,8 +36,12 @@ function render(){
  <div class=hero><h2>${faculty?'Build a course reading list':'Syllabus recommendations'}</h2><p>Upload your syllabus to discover books matched to each unit and topic in your course.</p><button class=primary onclick="upload()">${icon('upload')} Upload syllabus</button></div>
  <div class=row><h2>${results.length?"Recommended for you":"Computer science picks"}</h2><button onclick="go(${results.length?2:1})">View all ${icon('arrow-right')}</button></div>`+grid(results.length?[...new Map(results.flatMap(r=>r.books).map(b=>[b.isbn,b])).values()].slice(0,4):books.slice(0,4))
  if(page===1){
- const list=books.filter(b=>q.value.trim().toLowerCase().split(/\s+/).every(w=>[b.title,b.author,b.subject,b.isbn,b.topics].join(' ').toLowerCase().includes(w)))
- if(admin)html=management(list);else html+='<p>'+list.length+' titles in the catalog</p>'+grid(list)
+ const list=books.filter(b=>q.value.trim().toLowerCase().split(/\s+/).every(w=>[b.title,b.author,b.subject,b.isbn,b.topics,...(b.contents||[])].join(' ').toLowerCase().includes(w)))
+ if(admin)html=management(list);else {
+ if(offset>=list.length)offset=0
+ html+=`<p>${list.length.toLocaleString('en-US')} titles · Search titles, authors, topics and chapter headings.</p>
+ <div class=toolbar><span>${list.length?offset+1:0}–${Math.min(offset+20,list.length)} of ${list.length}</span><div class=actions>${paging(list)}</div></div>`+grid(list.slice(offset,offset+20))+'<div class=row>'+paging(list)+'</div>'
+ }
  }
  if(faculty&&page===0)html+='<div class=row><h2>Course reading list</h2></div>'+(saved.length?grid(books.filter(b=>saved.includes(b.isbn))):'<p>Bookmark a book to add it to your list.</p>')
  if(admin&&(page===0||page===2)){
@@ -70,10 +74,10 @@ function profile(){modal(`<h2>${safe(account.name)}</h2><p>${safe(account.id)} �
 function info(){modal('<h2>Library help</h2><p>Search by title, ISBN, author or topic. Bookmark titles to save them on this device. Select your profile to sign out.</p>')}
 function detail(id){
  const b=books.find(x=>x.isbn===id)
- modal(`${cover(b)}<h2>${safe(b.title)}</h2><p>${safe(b.author)}<br>${safe(b.publisher)} · ${safe(b.edition)} edition<br>ISBN ${id}</p>${safe(b.topics)}<p>${b.free} available · ${b.total-b.free} issued · ${b.total} total</p><button class=primary onclick="toggle('${id}');dialog.close()">${saved.includes(id)?'Remove from saved':'Save book'}</button>`)
+ modal(`${cover(b)}<h2>${safe(b.title)}</h2><p>${safe(b.author)}<br>${safe(b.publisher)} · ${imprint(b)}<br>ISBN ${id}</p>${safe(b.topics)}${b.lccn?`<details><summary>Selected contents</summary><ul>${b.contents.map(t=>'<li>'+safe(t)+'</li>').join('')}</ul><a href="https://lccn.loc.gov/${b.lccn}" target="_blank" rel="noopener">Library of Congress record ↗</a></details>`:''}<p>${b.total?b.free+' available · '+(b.total-b.free)+' issued · '+b.total+' total':'No local copies recorded'}</p><button class=primary onclick="toggle('${id}');dialog.close()">${saved.includes(id)?'Remove from saved':'Save book'}</button>`)
 }
 function upload(){
- modal(`<h2>Upload syllabus</h2><p>Choose a text-based PDF, DOCX or TXT file up to 5 MB, or paste your topics below.</p><form><input type=file aria-label="Syllabus file" name=file accept=".pdf,.docx,.txt"><textarea rows=5 name=text aria-label="Syllabus text" placeholder="Unit I: Sorting, Data Structures&#10;Unit II: Machine Learning"></textarea><button class=primary>Find books</button><button type=button class=sample onclick="sampleTopics(this.form)">Try a sample syllabus</button><p role=alert></p></form>`)
+ modal(`<h2>Upload syllabus</h2><p>Choose a text-based PDF, DOCX or TXT file up to 5 MB, or paste your topics below. Start each unit on a new line with “Unit I” or “Unit 2”.</p><details><summary>How does matching work?</summary><p>Folio extracts text and splits it by unit. A local AI model compares each topic with book titles, subjects and selected contents. Results include estimated match scores and recorded availability. Scanned images need text recognition first.</p></details><form><input type=file aria-label="Syllabus file" name=file accept=".pdf,.docx,.txt"><textarea rows=5 name=text aria-label="Syllabus text" placeholder="Unit I: Sorting, Data Structures&#10;Unit II: Machine Learning"></textarea><button class=primary>Find books</button><button type=button class=sample onclick="sampleTopics(this.form)">Try a sample syllabus</button><p role=alert></p></form>`)
  dialog.querySelector('form').onsubmit=async e=>{
  e.preventDefault();const form=e.target
  form.querySelector('button').disabled=true
@@ -91,8 +95,14 @@ refreshLibrary().then(render).catch(()=>content.textContent='Catalog unavailable
 window.onpageshow=e=>{if(e.persisted)location.reload()}
 
 let offset=0, notice=''
+function availability(b){return b.total?b.free+' of '+b.total+' available':'No local copies'}
+function imprint(b){return b.year?safe(b.edition):safe(b.edition)+' edition'}
 function cover(b){
+ if(b.lccn)return `<div class="printCover c${Number(b.isbn.slice(-2))%5}"><span>${safe(b.subject.slice(0,38))}</span><div>${safe(b.title.slice(0,68))}</div><span>${safe(b.year)}</span></div>`
  return `<img loading="lazy" src="/static/${b.isbn}.jpg" alt="" onerror="this.onerror=null;this.src='/static/book.svg'">`
+}
+function paging(list){
+ return `${offset?'<button class=outline onclick="offset-=20;render();scrollTo(0,0)">← Previous</button>':''}${list.length>offset+20?'<button class=outline onclick="offset+=20;render();scrollTo(0,0)">Next →</button>':''}`
 }
 function management(list){
  if(offset>=list.length)offset=0
@@ -104,7 +114,7 @@ function management(list){
  ${list.slice(offset,offset+20).map(b=>`<div class=entry>
  <button class=title onclick="detail('${b.isbn}')">${cover(b)}<span>${safe(b.title)}<em>${safe(b.author)}</em><em>ISBN ${b.isbn}</em></span></button>
  <span class=subject>${safe(b.subject)}</span>
- <span class="status ${b.free?'':'out'}">${b.free} of ${b.total} available</span>
+ <span class="status ${b.free?'':'out'}">${availability(b)}</span>
  <div class=actions><button class=outline onclick="copies('${b.isbn}')">Copies</button>
  <button aria-label="Edit book" title="Edit book" onclick="editor('${b.isbn}')">${icon('pencil')}</button>
  <button class=danger aria-label="Delete book" title="Delete book" onclick="removeTitle('${b.isbn}')">${icon('trash-2')}</button></div></div>`).join('')||'<p>No books found.</p>'}</div>
@@ -118,7 +128,7 @@ function formBox(title,fields,action,id,label){
 function editor(id=''){
  const b=bookBy(id)||{}
  const fields=['title','author','isbn','publisher','edition','subject','topics']
- formBox(id?'Edit book':'Add book',fields.map(k=>`<label>${k==='isbn'?'ISBN':k==='topics'?'Topics, separated by commas':k[0].toUpperCase()+k.slice(1)}<input name="${k}" value="${safe(b[k]||'')}" maxlength=500 required></label>`).join('')+(id?'':'<div class=actions><label>Total copies<input name=copies type=number min=1 max=500 value=1 required></label><label>Available<input name=available type=number min=0 max=500 value=1 required></label></div>'),id?'edit':'add',id,id?'Save changes':'Add book')
+ formBox(id?'Edit book':'Add book',fields.map(k=>`<label>${k==='isbn'?'ISBN':k==='topics'?'Topics, separated by commas':k==='edition'&&b.year?'Publication year':k[0].toUpperCase()+k.slice(1)}<input name="${k}" value="${safe(b[k]||'')}" maxlength=500 required></label>`).join('')+(id?'':'<div class=actions><label>Total copies<input name=copies type=number min=1 max=500 value=1 required></label><label>Available<input name=available type=number min=0 max=500 value=1 required></label></div>'),id?'edit':'add',id,id?'Save changes':'Add book')
 }
 function removeTitle(id){
  const b=bookBy(id)
@@ -236,7 +246,7 @@ function syllabusPage(){
  const unit=results[activeUnit]
  const matches=unit.books.filter(b=>bookBy(b.isbn))
  return `<div class=toolbar><h1>Syllabus matches</h1><button class=primary onclick="upload()">${icon('upload')} New syllabus</button></div>
- <p>Estimated relevance combines topic similarity, unit coverage and chapter matches. A high score doesn’t guarantee full coverage.</p>
+ <p>Compared with ${books.length.toLocaleString('en-US')} titles using topic similarity, unit coverage and chapter matches. A high score doesn’t guarantee full coverage.</p>
  <div class="actions tabs units">${results.map((r,i)=>`<button class="${activeUnit===i?'primary':'outline'}" aria-pressed="${activeUnit===i}" onclick="activeUnit=${i};render()">${safe(r.unit)}</button>`).join('')}</div>
  <div class=unitInfo><strong>${icon('sparkles')} ${safe(unit.unit)}</strong>${safe(unit.topics.join(' · '))}</div>
  <div class=row><h2>Recommended books</h2><em>${matches.length} matches</em></div>
@@ -245,11 +255,11 @@ function syllabusPage(){
  return `<div class=recommend>
  <button class=thumb onclick="detail('${b.isbn}')" aria-label="View book details">${cover(b)}</button>
  <div class=explain><button onclick="detail('${b.isbn}')">${safe(b.title)}</button>
- <em>${safe(b.author)} · ${safe(b.edition)} edition</em>
+ <em>${safe(b.author)} · ${imprint(b)}</em>
  <div class=chips>${r.hits.map(h=>`<span>${safe(h)}</span>`).join('')}</div>
- <div class=refs>Relevant chapters</div>${r.chapters.length?r.chapters.map(c=>`<div class=reference>${safe(c)}</div>`).join(''):'<em>No chapter references cataloged for this match.</em>'}</div>
+ <div class=refs>${b.lccn?"Related contents":"Relevant chapters"}</div>${r.chapters.length?r.chapters.map(c=>`<div class=reference>${safe(c)}</div>`).join(''):'<em>No chapter references cataloged for this match.</em>'}</div>
  <div class=metrics><div class=percent>${r.score}% match</div><progress value="${r.score}" max=100></progress>
- <span class="status ${b.free?'':'out'}">${b.free} of ${b.total} available</span>
+ <span class="status ${b.free?'':'out'}">${availability(b)}</span>
  <button class=outline onclick="detail('${b.isbn}')">View details →</button></div></div>`
  }).join('')||'<p>No close matches in the current catalog. Try more specific topics.</p>'}`
 }

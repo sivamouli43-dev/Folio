@@ -1,3 +1,4 @@
 Unit I: Neural networks, convolutional networks, computer vision
 Unit II: Classification, regression, probability
 Unit III: Dynamic programming, graph algorithms, shortest paths
+Unit IV: Relational databases, SQL, query optimization

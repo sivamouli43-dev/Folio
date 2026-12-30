@@ -11,7 +11,7 @@ python3 -m venv .venv
 
 Open http://localhost:3000. On Windows use .venv\Scripts\python.exe and .venv\Scripts\pip.exe and run Flask with python -m flask using the virtual environment.
 
-app.py creates catalog.sqlite on first import and seeds seven example titles with illustrative copy statuses. The Flask API sums available copies per ISBN. static/index.html, style.css and app.js provide the responsive dashboard. Covers come from Open Library by ISBN. Icons use Lucide. art.svg is the dashboard illustration.
+app.py creates catalog.sqlite on first import with 5,000 titles. Seven example titles have illustrative copy statuses. The Flask API sums available copies per ISBN. static/index.html, style.css and app.js provide the responsive dashboard. Covers come from Open Library by ISBN. Icons use Lucide. art.svg is the dashboard illustration.
 
 Try pasting these lines or upload a text-based syllabus. File input takes precedence.
 
@@ -20,7 +20,7 @@ Try pasting these lines or upload a text-based syllabus. File input takes preced
 
 The matcher uses local MiniLM embeddings, topic phrases and selected chapter references. Results stay in memory until refresh. Searches and bookmarks persist in browser storage. Use sample documents only. The preview uses self-reported student and faculty IDs. College verification, login throttling, isolated document processing, OCR, institutional identity integration remain future work.
 
-Next steps include admin catalog import, expanded chapter metadata and persistent vector indexing. The separate application can reuse the backend after authentication is added.
+The separate application can reuse the backend after authentication is added.
 
 ## Accounts
 
@@ -51,4 +51,10 @@ This preview seeds the requested mprasad administrator with a password hash. Rem
 
 Sign in as student or faculty and choose Upload syllabus → Try a sample syllabus. The parser recognizes numbered units, modules and chapters. Limit each request to 60 units and 300 topic phrases. The local English model in model/ is the quantized ONNX version of sentence-transformers/all-MiniLM-L6-v2 distributed by https://huggingface.co/Xenova/all-MiniLM-L6-v2 under Apache 2.0. The tokenizer and model are bundled for offline inference. Catalog vectors are cached in server memory.
 
-semantic.py combines normalized vector similarity with exact phrase matches. Estimated relevance weights average best topic similarity across the unit at 65%, the strongest match at 25% and presence of a linked chapter at 10%. Weak similarities below 0.48 contribute zero to the average. The top ten titles clearing the 0.52 best-match threshold are shown. This score does not estimate probability of exam coverage. chapters.py maps selected topics for the seven original ISBNs. New editions without mappings can still be recommended.
+semantic.py combines normalized vector similarity with exact phrase matches. Estimated relevance weights average best topic similarity across the unit at 65%, the strongest match at 25% and presence of a linked chapter at 10%. Weak similarities below 0.48 contribute zero to the average. The top ten titles clearing the 0.52 best-match threshold are shown. This score does not estimate probability of exam coverage. chapters.py maps selected topics for the seven original ISBNs. The remaining titles use cataloged contents as described below.
+
+## Expanded catalog
+
+The included catalog.json contains 4,993 distinct ISBN-13 records from the [Library of Congress 2016 MARC distribution](https://archive.org/details/marc_loc_2016), BooksAll parts 40–42. Records store ISBN, title, primary creator or responsibility statement, publisher, publication year, subjects, selected contents, LCCN and call number. The catalog links to each source record. MARC fields 020, 245, 100/110, 260/264, 008, 650, 505, 001 and 050 supply those values. ISBN-10 values were converted to ISBN-13. Subjects are topic labels. Contents are selected headings, which may include sections or essays. They are not complete chapter lists. Titles are predominantly English-language computing, math, engineering, business and economics books from a historical snapshot, not a comprehensive current college collection.
+
+collection_data.py loads the new titles once. No local inventory is assumed. Admins can add holdings with Manage books → Copies. Changing an ISBN breaks the link to edition-specific metadata. The catalog-index.npz file holds quantized embeddings for titles, topics and headings. Run python build_index.py from this directory to regenerate it after changing catalog.json. No uploads are saved in the index.

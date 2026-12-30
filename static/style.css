@@ -80,3 +80,13 @@ dialog{overflow-wrap:anywhere}
 .metrics .status{margin:6px 0 12px}
 @media(max-width:1050px){.recommend{grid-template-columns:105px 1fr 130px;gap:15px}.metrics .outline{padding:9px}.thumb img{height:auto}}
 @media(max-width:690px){.recommend{grid-template-columns:74px 1fr;padding:12px;gap:12px}.thumb{align-self:start}.metrics{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;justify-content:space-between}.metrics progress{display:none}.percent,.metrics .outline,.metrics .status{font-size:12px;margin:0}.explain button{font-size:17px}.unitInfo{display:block}.unitInfo strong{margin-bottom:6px}}
+.printCover{height:clamp(145px,12vw,195px);aspect-ratio:.73;background:#244d51;color:#fffaed;box-shadow:2px 6px 10px #12251c38,inset 5px 0 #0002;padding:10% 9%;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;font:bold 13px Georgia;text-align:left;overflow-wrap:anywhere}
+.printCover span{font:9px Arial;text-transform:uppercase;letter-spacing:.5px;border-top:1px solid #fff7;padding-top:4px}
+.printCover.c1{background:#844735}.printCover.c2{background:#374565}.printCover.c3{background:#72597a}.printCover.c4{background:#526038}
+.cover .printCover,.thumb .printCover,article>.printCover{padding:12px}
+.entry .printCover{height:66px;flex-shrink:0;padding:5px;font-size:6px}.entry .printCover span{font-size:4px}
+.thumb .printCover{height:150px}
+article>.printCover{margin-bottom:18px}
+details{margin-top:18px;line-height:1.6;font-size:14px}summary{cursor:pointer;color:#105844;font-weight:bold}
+@media(max-width:1050px){.thumb .printCover{height:115px;font-size:10px;padding:7px}}
+@media(max-width:690px){.thumb .printCover{height:90px;font-size:8px;padding:5px}.thumb .printCover span{font-size:5px}}

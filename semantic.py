@@ -14,6 +14,13 @@ tokenizer.enable_truncation(max_length=96)
 options=ort.SessionOptions()
 options.intra_op_num_threads=2
 model=ort.InferenceSession(str(root/'encoder.onnx'),options,providers=['CPUExecutionProvider'])
+stored={}
+index_path=root.parent/'catalog-index.npz'
+if index_path.exists():
+    with np.load(index_path) as data:
+        vectors=data['vectors'].astype('float32')
+        vectors/=np.maximum(1e-8,np.linalg.norm(vectors,axis=1,keepdims=True))
+        stored=dict(zip((n.decode() for n in data['names']),vectors))
 cache={}
 lock=threading.Lock()
 aliases={'ml':'machine learning','ai':'artificial intelligence','cnn':'convolutional networks',
@@ -32,11 +39,11 @@ def index_vectors(labels):
     with lock:
         if len(cache)>50000:
             cache.clear()
-        missing=[t for t in labels if t not in cache]
+        missing=[t for t in labels if t not in cache and t not in stored]
         for i in range(0,len(missing),64):
             batch=missing[i:i+64]
             cache.update(zip(batch,encode(batch)))
-        return np.stack([cache[t] for t in labels])
+        return np.stack([stored[t] if t in stored else cache[t] for t in labels])
 
 def parse_units(text):
     parts=re.split(r'(?im)^[ \t]*(?:unit|module|chapter)[ \t.:–—-]*([ivxl]+|\d+)\b',text)
@@ -62,9 +69,9 @@ def recommend(text,catalog):
     vocabulary={}
     entries=[]
     for book in catalog:
-        chapters=CHAPTERS.get(book['isbn'],{})
+        chapters=CHAPTERS.get(book['isbn'],{t:t for t in book.get('contents',[])})
         labels=list(dict.fromkeys(t.strip() for t in
-            [*book['topics'].split(','),*chapters,book['subject'],book['title']] if t.strip()))
+            [*book['topics'].split(', '),*chapters,book['subject'],book['title']] if t.strip()))
         indices=[vocabulary.setdefault(t.lower(),len(vocabulary)) for t in labels]
         entries.append((book,chapters,labels,indices))
     vectors=index_vectors(list(vocabulary)) if vocabulary else None
@@ -74,7 +81,13 @@ def recommend(text,catalog):
         queries=[normalize(t) for t in phrases]
         if queries and entries:
             scores=encode(queries)@vectors.T
+            for i,q in enumerate(queries):
+                if q in vocabulary:
+                    scores[i,vocabulary[q]]=1
+            peaks=scores.max(axis=0)
             for book,chapters,labels,idx in entries:
+                if not any(peaks[k]>=.52 for k in idx):
+                    continue
                 sims=scores[:,idx].copy()
                 for j,label in enumerate(labels):
                     term=label.lower()
@@ -95,6 +108,11 @@ def recommend(text,catalog):
                 if not hits:
                     hits=[labels[strengths.argmax()]]
                 refs=list(dict.fromkeys(chapters[h] for h in hits if h in chapters))
+                if book.get('contents'):
+                    # Select table-of-contents entries independently from subject labels.
+                    refs=[labels[j] for j in np.argsort(-sims.max(axis=0))
+                          if labels[j] in chapters and sims[:,j].max()>=.49][:3]
+                    hits=[phrases[i] for i in range(len(phrases)) if best[i]>=.48][:6]
                 coverage=np.where(best>=.48,best,0).mean()
                 score=round(float(100*(.65*coverage+.25*best.max()+.10*bool(refs))))
                 ranked.append(dict(book,hits=hits,chapters=refs,score=min(score,100)))

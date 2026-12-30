@@ -116,3 +116,19 @@ class TestCatalog(unittest.TestCase):
             scores=[book['score'] for book in unit['books']]
             self.assertEqual(scores,sorted(scores,reverse=True))
             self.assertTrue(all(0<=s<=100 for s in scores))
+
+    def test_expanded_catalog(self):
+        from collection_data import records
+        from app import connect
+        self.assertEqual(len({r[0] for r in records}),4993)
+        self.assertEqual(len({r[7] for r in records}),4993)
+        self.assertTrue(all(r[5] and len(r[6])>=4 for r in records))
+        client=app.test_client()
+        with connect() as db:
+            db.execute("UPDATE users SET role='admin'")
+            db.execute("DELETE FROM copies WHERE isbn=?",(records[0][0],))
+        with client.session_transaction() as sess:
+            sess.update(uid='ST101',csrf='test')
+        data=dict(id=records[0][0],action='more',count=2,csrf='test')
+        self.assertEqual(client.post('/admin/catalog',data=data).status_code,200)
+        self.assertEqual(len(client.get('/admin/catalog?id='+data['id']).json),2)

@@ -1,3 +1,4 @@
+from collection_data import install,details
 from datetime import date, timedelta
 import io, re, sqlite3
 from pathlib import Path
@@ -34,10 +35,12 @@ with connect() as db:
             db.executemany('INSERT INTO copies VALUES(?,?,?)',[(book[0],i+1,int(i<free)) for i in range(total)])
 
 
+    install(db)
+
 @app.get('/books')
 def books():
     with connect() as db:
-        return [dict(b) for b in db.execute('SELECT b.*, count(*) total,sum(available) free FROM books b JOIN copies USING(isbn) GROUP BY b.rowid ORDER BY b.rowid')]
+        return [details(dict(b)) for b in db.execute('SELECT b.*, count(number) total,coalesce(sum(available),0) free FROM books b LEFT JOIN copies USING(isbn) GROUP BY b.rowid ORDER BY b.rowid')]
 
 @app.post('/match')
 def match():
@@ -295,7 +298,7 @@ def catalog():
                 db.execute('DELETE FROM copies WHERE isbn=?',(isbn,))
                 db.execute('DELETE FROM books WHERE isbn=?',(isbn,))
             elif action=='more':
-                start=db.execute('SELECT max(number) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]
+                start=db.execute('SELECT coalesce(max(number),0) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]
                 count=int(data['count'])
                 if not 1<=count<=500:
                     raise ValueError('Add 1–500 copies at a time.')
