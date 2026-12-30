@@ -56,3 +56,44 @@ class TestCatalog(unittest.TestCase):
             self.assertEqual(units[0]['books'][0]['title'],'Introduction to Algorithms')
             self.assertTrue(any(b['free']==0 for b in units[1]['books']))
         self.assertEqual(client.post('/match',data={'csrf':'test','file':(io.BytesIO(b'bad'),'x.pdf')}).status_code,400)
+
+    def test_catalog(self):
+        from app import connect,headers
+        from openpyxl import Workbook
+        from pathlib import Path
+        import csv
+        c=app.test_client()
+        with c.session_transaction() as s:
+            s.update(uid='ST101',csrf='test')
+        def post(action,**kw):
+            return c.post('/admin/catalog',data=dict(action=action,csrf='test',**kw))
+        assert post('add').status_code==403
+        with connect() as db:
+            db.execute("UPDATE users SET role='admin'")
+        sample=Path('static/books.csv').read_bytes()
+        row=list(csv.reader(sample.decode().splitlines()))[1]
+        data=dict(zip(headers,row))
+        uid=row[0]
+        def check(action,**kw):
+            r=post(action,**kw)
+            assert r.status_code==200,r.data
+        check('add',**data)
+        check('edit',id=uid,**dict(data,title='Edited'))
+        check('more',id=uid,count=2)
+        check('issue',id=uid,number=1)
+        assert post('remove',id=uid,number=1).status_code==400
+        check('return',id=uid,number=1)
+        check('remove',id=uid,number=1)
+        assert len(c.get('/admin/catalog?id='+uid).json)==4
+        check('delete',id=uid)
+        bad=sample+sample.splitlines()[1]
+        assert post('import',file=(io.BytesIO(bad),'test.csv')).status_code==400
+        check('import',file=(io.BytesIO(sample),'test.csv'))
+        check('delete',id=uid)
+        wb=Workbook()
+        wb.active.append(headers)
+        wb.active.append(row)
+        buf=io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        check('import',file=(buf,'books.xlsx'))

@@ -26,7 +26,9 @@ with connect() as db:
     CREATE TABLE IF NOT EXISTS books(isbn TEXT PRIMARY KEY,title TEXT,author TEXT,publisher TEXT,edition TEXT,subject TEXT,topics TEXT);
     CREATE TABLE IF NOT EXISTS copies(isbn TEXT REFERENCES books,number INTEGER,available INTEGER CHECK(available IN (0,1)),PRIMARY KEY(isbn,number));
     """)
-    for *book,total,free in seed:
+    db.execute("CREATE TABLE IF NOT EXISTS initialized (id INTEGER PRIMARY KEY)")
+    first=db.execute("INSERT OR IGNORE INTO initialized VALUES(1)").rowcount
+    for *book,total,free in (seed if first else []):
         if db.execute('INSERT OR IGNORE INTO books VALUES(?,?,?,?,?,?,?)',book).rowcount:
             db.executemany('INSERT INTO copies VALUES(?,?,?)',[(book[0],i+1,int(i<free)) for i in range(total)])
 
@@ -177,3 +179,128 @@ def dashboard(role):
         with connect() as db:
             members=db.execute('SELECT name,id,role,department FROM users ORDER BY rowid DESC').fetchall()
     return render_template('dashboard.html',user=dict(g.user),members=members)
+
+import csv
+import zipfile
+from openpyxl import load_workbook
+
+fields = ('isbn','title','author','publisher','edition','subject','topics')
+headers = (*fields,'copies','available')
+
+def read_import(file):
+    ext=Path(file.filename).suffix.lower()
+    if ext not in ('.xlsx','.csv'):
+        raise ValueError('Choose a CSV or Excel .xlsx file.')
+    try:
+        if ext=='.csv':
+            rows=csv.reader(io.StringIO(file.read().decode('utf-8-sig')), strict=True)
+        else:
+            with zipfile.ZipFile(file) as z:
+                if sum(i.file_size for i in z.infolist())>32_000_000:
+                    raise RuntimeError
+            file.seek(0)
+            sheet=load_workbook(file,read_only=True).worksheets[0]
+            if (sheet.max_column or 0)>32 or (sheet.max_row or 0)>10001:
+                raise RuntimeError
+            rows=sheet.iter_rows(values_only=True,max_col=32)
+        names=[str(x or '').lower().strip() for x in next(rows)]
+        if not set(headers)<=set(names) or any(names.count(k)!=1 for k in headers):
+            raise KeyError
+        for n,row in enumerate(rows,2):
+            if n>10001:
+                raise RuntimeError
+            if any(v is not None and str(v).strip() for v in row):
+                yield n,dict(zip(names,row))
+    except KeyError:
+        raise ValueError('Use the column names in the template.')
+    except Exception:
+        raise ValueError('Unreadable file or import exceeds 10,000 rows or 32 MB expanded.')
+
+def metadata(data):
+    values=[str(data.get(k) or '').strip() for k in fields]
+    isbn=re.sub(r'[- ]','',values[0].upper())
+    if not re.fullmatch(r'[0-9]{9}[0-9X]|97[89][0-9]{10}',isbn):
+        raise ValueError('Enter an ISBN-10 or ISBN-13.')
+    weights=range(10,0,-1) if len(isbn)==10 else [1,3]*7
+    if sum(w*int(x,11) if x!='X' else w*10 for w,x in zip(weights,isbn))%(11 if len(isbn)==10 else 10):
+        raise ValueError('Invalid ISBN checksum.')
+    values[0]=isbn
+    for k,v in zip(fields,values):
+        if not v or len(v)>500 or v.startswith('='):
+            raise ValueError(f'Check {k}. Use 1–500 characters without formulas.')
+    return values
+
+def add_title(db,data):
+    values=metadata(data)
+    try:
+        count=int(str(data['copies']))
+        free=int(str(data['available']))
+        if not 0<=free<=count or not 1<=count<=500:
+            raise ValueError
+    except (KeyError,ValueError):
+        raise ValueError('Use 1–500 copies and an available count between zero and the total.')
+    if not db.execute('INSERT OR IGNORE INTO books VALUES(?,?,?,?,?,?,?)',values).rowcount:
+        raise ValueError('Duplicate ISBN '+values[0])
+    db.executemany('INSERT INTO copies VALUES(?,?,?)',[(values[0],i,i<=free) for i in range(1,count+1)])
+    return count
+
+@app.route('/admin/catalog',methods=['GET','POST'])
+def catalog():
+    if g.user['role']!='admin':
+        abort(403)
+    data=request.form
+    isbn=request.values.get('id','')
+    action=data.get('action')
+    try:
+        with connect() as db:
+            if request.method=='GET':
+                return [dict(c) for c in db.execute('SELECT * FROM copies WHERE isbn=? ORDER BY number',(isbn,))]
+            db.execute('BEGIN IMMEDIATE')
+            if action=='import':
+                titles=total=0
+                for n,row in read_import(request.files['file']):
+                    try:
+                        total+=add_title(db,row)
+                        if total>100000:
+                            raise ValueError('Limit each import to 100,000 copies.')
+                    except ValueError as e:
+                        raise ValueError(f'Row {n}: {e}. No books imported.')
+                    titles+=1
+                if not titles:
+                    raise ValueError('The file contains no books.')
+                return dict(message=f'Imported {titles} titles and {total} copies.')
+            if action=='add':
+                add_title(db,data)
+                return dict(message='Book added.')
+            if not db.execute('SELECT 1 FROM books WHERE isbn=?',(isbn,)).fetchone():
+                raise ValueError('Book no longer exists.')
+            if action=='edit':
+                db.execute('PRAGMA defer_foreign_keys=ON')
+                values=metadata(data)
+                db.execute('UPDATE books SET isbn=?,title=?,author=?,publisher=?,edition=?,subject=?,topics=? WHERE isbn=?',(*values,isbn))
+                db.execute('UPDATE copies SET isbn=? WHERE isbn=?',(values[0],isbn))
+            elif action=='delete':
+                db.execute('DELETE FROM copies WHERE isbn=?',(isbn,))
+                db.execute('DELETE FROM books WHERE isbn=?',(isbn,))
+            elif action=='more':
+                start=db.execute('SELECT max(number) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]
+                count=int(data['count'])
+                if not 1<=count<=500:
+                    raise ValueError('Add 1–500 copies at a time.')
+                db.executemany('INSERT INTO copies VALUES(?,?,1)',[(isbn,start+i+1) for i in range(count)])
+            elif action in ('remove','issue','return'):
+                if action=='remove':
+                    if db.execute('SELECT count(*) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]<=1:
+                        raise ValueError('Keep one copy or delete the book.')
+                    sql='DELETE FROM copies WHERE isbn=? AND number=? AND available=1'
+                else:
+                    sql='UPDATE copies SET available='+str(int(action=='return'))+' WHERE isbn=? AND number=?'
+                if not db.execute(sql,(isbn,data['number'])).rowcount:
+                    raise ValueError('Copy missing or still issued.')
+            else:
+                abort(400)
+            return dict(message='Book deleted.' if action=='delete' else 'Changes saved.')
+    except sqlite3.IntegrityError:
+        return dict(error='That ISBN is already in the catalog.'),409
+    except ValueError as e:
+        return dict(error=str(e)),400

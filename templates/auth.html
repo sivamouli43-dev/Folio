@@ -3,7 +3,7 @@
 <body class=auth>
 <div class=intro><strong><i data-lucide=book-open></i>Folio</strong>
 <div><img src="/static/art.svg" alt=""><h1>Your college library</h1><p>Explore the catalog, check availability and find books that match your syllabus.</p></div></div>
-<form method=post class=login>
+<form method=post class="login {{'shake' if error}}">
 <small>FOLIO &nbsp; / &nbsp; COLLEGE LIBRARY</small>
 <h1>{{ 'Student registration' if register else 'Welcome back' }}</h1>
 <p>{{ 'Create your account with your college details.' if register else 'Sign in to your library account.' }}</p>
@@ -17,8 +17,17 @@
 {% endfor %}</div>
 {% endif %}
 <label>College ID<input name=uid placeholder="Enter your college ID" autocomplete=username maxlength=40 required value="{{request.form.get('uid','')}}"></label>
-<label>Password<input type=password name=password placeholder="{{'At least 10 characters' if register else 'Enter your password'}}" autocomplete="{{'new-password' if register else 'current-password'}}" required maxlength=128 {{'minlength=10' if register}}></label>
+<label for=pw>Password</label><div class=password><input id=pw type=password name=password placeholder="{{'At least 10 characters' if register else 'Enter your password'}}" autocomplete="{{'new-password' if register else 'current-password'}}" required maxlength=128 {{'minlength=10' if register}}><button type=button id=peek aria-label="Show password" aria-pressed=false><i data-lucide=eye></i></button></div>
 {% if error %}<p role=alert>{{error}}</p>{% endif %}
 <button class=primary>{{'Create account' if register else 'Sign in'}} <i data-lucide=arrow-right></i></button>
 <p>{{'Already registered?' if register else 'New student?'}} <a href="{{'/' if register else '/register'}}">{{'Sign in' if register else 'Create an account'}}</a></p>
-</form><script src="/static/icons.js"></script><script>lucide.createIcons()</script></body></html>
+</form><script src="/static/icons.js"></script><script>lucide.createIcons()
+peek.onclick=()=>{
+ const show=pw.type==='password'
+ pw.type=show?'text':'password'
+ peek.setAttribute('aria-pressed',show)
+ peek.setAttribute('aria-label',show?'Hide password':'Show password')
+ peek.innerHTML=show?'<i data-lucide="eye-off"></i>':'<i data-lucide="eye"></i>'
+ lucide.createIcons()
+}
+</script></body></html>

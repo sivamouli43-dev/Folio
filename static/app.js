@@ -1,17 +1,17 @@
 const admin=account.role==='admin',faculty=account.role==='faculty'
 const key=account.id+':'
-function safe(text){const node=document.createElement('span');node.textContent=text;return node.innerHTML}
+function safe(text){const node=document.createElement('span');node.textContent=text;return node.innerHTML.replaceAll('&quot;', '&amp;quot;').replaceAll(String.fromCharCode(34),'&quot;')}
 const pages=['Dashboard','Browse books','Syllabus','Saved books','History']
 const icons=['layout-dashboard','library-big','file-text','bookmark','history']
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const dialog=document.querySelector('dialog')
 let books=[],page=0,results=[],saved=JSON.parse(localStorage[key+'saved']||'[]'),recent=JSON.parse(localStorage[key+'recent']||'[]')
 if(faculty)pages[3]='Reading list'
-if(admin){pages[2]='Members';icons[2]='users'}
+if(admin){pages[1]='Manage books';pages[2]='Members';icons[2]='users'}
 document.querySelector('nav').innerHTML=pages.map((p,i)=>`<button onclick="go(${i})">${icon(icons[i])}${p}</button>`).join('')
 function go(i){
  if(i===2&&!admin&&!results.length)return upload()
- page=i;q.value='';render();scrollTo(0,0)
+ offset=0;page=i;q.value='';render();scrollTo(0,0)
 }
 function toggle(id){
  saved=saved.includes(id)?saved.filter(x=>x!==id):[...saved,id]
@@ -20,11 +20,11 @@ function toggle(id){
 function grid(list){
  return list.length?`<div class=grid>${list.map(b=>`
  <div class=card><button class=book onclick="detail('${b.isbn}')">
- <div class=cover><img src="/static/${b.isbn}.jpg" alt=""></div>
- <h3>${b.title}</h3><em>${b.author}</em>
+ <div class=cover>${cover(b)}</div>
+ <h3>${safe(b.title)}</h3><em>${safe(b.author)}</em>
  <span class="status ${b.free?'':'out'}">${b.free?b.free+' of '+b.total+' available':'All copies issued'}</span>
- ${b.hits?'<span class=hits>Matched · '+b.hits.join(', ')+'</span>':''}</button>
- <button aria-label="Save ${b.title}" aria-pressed="${saved.includes(b.isbn)}" class="save ${saved.includes(b.isbn)?'saved':''}" onclick="toggle('${b.isbn}')">${icon('bookmark')}</button></div>`).join('')}</div>`:'<p>No matching books. Try a different topic or search term.</p>'
+ ${b.hits?'<span class=hits>Matched · '+safe(b.hits.join(', '))+'</span>':''}</button>
+ <button aria-label="Save ${safe(b.title)}" aria-pressed="${saved.includes(b.isbn)}" class="save ${saved.includes(b.isbn)?'saved':''}" onclick="toggle('${b.isbn}')">${icon('bookmark')}</button></div>`).join('')}</div>`:'<p>No matching books. Try a different topic or search term.</p>'
 }
 function render(){
  document.querySelectorAll('nav button').forEach((el,i)=>el.classList.toggle('active',page===i))
@@ -34,14 +34,14 @@ function render(){
  <div class=row><h2>${results.length?"Recommended for you":"Computer science picks"}</h2><button onclick="go(${results.length?2:1})">View all ${icon('arrow-right')}</button></div>`+grid(results.length?[...new Map(results.flatMap(r=>r.books).map(b=>[b.isbn,b])).values()].slice(0,4):books.slice(0,4))
  if(page===1){
  const list=books.filter(b=>q.value.trim().toLowerCase().split(/\s+/).every(w=>[b.title,b.author,b.subject,b.isbn,b.topics].join(' ').toLowerCase().includes(w)))
- html+='<p>'+list.length+' titles in the sample catalog</p>'+grid(list)
+ if(admin)html=management(list);else html+='<p>'+list.length+' titles in the catalog</p>'+grid(list)
  }
  if(faculty&&page===0)html+='<div class=row><h2>Course reading list</h2></div>'+(saved.length?grid(books.filter(b=>saved.includes(b.isbn))):'<p>Bookmark a book to add it to your list.</p>')
  if(admin&&(page===0||page===2)){
  const directory=document.querySelector('#directory').content
  const members=directory.childElementCount
  const free=books.reduce((n,b)=>n+b.free,0),total=books.reduce((n,b)=>n+b.total,0)
- html=page===0?`<h1>Admin dashboard</h1><p>Library overview</p><div class=grid>${[['Book titles',books.length],['Available copies',free],['Issued copies',total-free],['Members',members]].map(([name,n])=>`<div class=stats>${name}<h2>${n}</h2></div>`).join('')}</div><div class=row><h2>Recent registrations</h2><button onclick="go(2)">All members →</button></div>`:'<h1>Members</h1>'
+ html=page===0?`<h1>Admin dashboard</h1><div class=toolbar><p>Library overview</p><button class=primary onclick="go(1)">Manage books →</button></div><div class=grid>${[['Book titles',books.length],['Available copies',free],['Issued copies',total-free],['Members',members]].map(([name,n])=>`<div class=stats>${name}<h2>${n}</h2></div>`).join('')}</div><div class=row><h2>Recent registrations</h2><button onclick="go(2)">All members →</button></div>`:'<h1>Members</h1>'
  html+=Array.from(directory.children).slice(0,page===0?5:members).map(x=>x.outerHTML).join('')
  }
  if(page===2&&!admin)html+=`<p>Ranked by the number of matching catalog topics in each unit.</p><button class=primary onclick="upload()">New syllabus</button>`+results.map(r=>'<div class=row><h2>'+r.unit+'</h2></div>'+grid(r.books)).join('')
@@ -52,7 +52,7 @@ function render(){
  lucide.createIcons()
 }
 function searchAgain(i){q.value=recent[i];page=1;render();scrollTo(0,0)}
-q.oninput=()=>{page=1;render()}
+q.oninput=()=>{offset=0;page=1;render()}
 q.onchange=()=>{
  if(q.value.trim()){recent=[...new Set([q.value.trim(),...recent])].slice(0,8);localStorage[key+'recent']=JSON.stringify(recent)}
 }
@@ -62,7 +62,7 @@ function profile(){modal(`<h2>${safe(account.name)}</h2><p>${safe(account.id)} �
 function info(){modal('<h2>Library help</h2><p>Search by title, ISBN, author or topic. Bookmark titles to save them on this device. Select your profile to sign out.</p>')}
 function detail(id){
  const b=books.find(x=>x.isbn===id)
- modal(`<img src="/static/${id}.jpg" alt=""><h2>${b.title}</h2><p>${b.author}<br>${b.publisher} · ${b.edition} edition<br>ISBN ${id}</p>${b.topics}<p>${b.free} available · ${b.total-b.free} issued · ${b.total} total</p><button class=primary onclick="toggle('${id}');dialog.close()">${saved.includes(id)?'Remove from saved':'Save book'}</button>`)
+ modal(`${cover(b)}<h2>${safe(b.title)}</h2><p>${safe(b.author)}<br>${safe(b.publisher)} · ${safe(b.edition)} edition<br>ISBN ${id}</p>${safe(b.topics)}<p>${b.free} available · ${b.total-b.free} issued · ${b.total} total</p><button class=primary onclick="toggle('${id}');dialog.close()">${saved.includes(id)?'Remove from saved':'Save book'}</button>`)
 }
 function upload(){
  modal(`<h2>Upload syllabus</h2><p>Choose a text-based PDF, DOCX or TXT file up to 5 MB, or paste your topics below.</p><form><input type=file aria-label="Syllabus file" name=file accept=".pdf,.docx,.txt"><textarea rows=5 name=text aria-label="Syllabus text" placeholder="Unit I: Sorting, Data Structures&#10;Unit II: Machine Learning"></textarea><button class=primary>Find books</button><p role=alert></p></form>`)
@@ -80,3 +80,75 @@ function upload(){
 fetch('/books').then(r=>r.json()).then(data=>{books=data;render()}).catch(()=>content.textContent='Catalog unavailable. Reload to try again.')
 
 window.onpageshow=e=>{if(e.persisted)location.reload()}
+
+let offset=0, notice=''
+function cover(b){
+ return `<img loading="lazy" src="/static/${b.isbn}.jpg" alt="" onerror="this.onerror=null;this.src='/static/book.svg'">`
+}
+function management(list){
+ if(offset>=list.length)offset=0
+ return `<div class=toolbar><h1>Manage books</h1><div class=actions>
+ <button class=outline onclick="importBooks()">${icon('upload')} Import books</button>
+ <button class=primary onclick="editor()">${icon('plus')} Add book</button></div></div>
+ <p role=status>${safe(notice)||list.length+' titles · '+list.reduce((n,b)=>n+b.total,0)+' copies'}</p>
+ <div class=inventory><div class="entry heading"><span>Book</span><span>Subject</span><span>Availability</span><span>Actions</span></div>
+ ${list.slice(offset,offset+20).map(b=>`<div class=entry>
+ <button class=title onclick="detail('${b.isbn}')">${cover(b)}<span>${safe(b.title)}<em>${safe(b.author)}</em><em>ISBN ${b.isbn}</em></span></button>
+ <span class=subject>${safe(b.subject)}</span>
+ <span class="status ${b.free?'':'out'}">${b.free} of ${b.total} available</span>
+ <div class=actions><button class=outline onclick="copies('${b.isbn}')">Copies</button>
+ <button aria-label="Edit book" title="Edit book" onclick="editor('${b.isbn}')">${icon('pencil')}</button>
+ <button class=danger aria-label="Delete book" title="Delete book" onclick="removeTitle('${b.isbn}')">${icon('trash-2')}</button></div></div>`).join('')||'<p>No books found.</p>'}</div>
+ <div class=row>${offset?'<button onclick="offset-=20;render();scrollTo(0,0)">← Previous</button>':''}${list.length>offset+20?'<button onclick="offset+=20;render();scrollTo(0,0)">Next →</button>':''}</div>`
+}
+function bookBy(id){return books.find(b=>b.isbn===id)}
+function formBox(title,fields,action,id,label){
+ modal(`<h2>${title}</h2><form class=edit>${fields}<p role=alert></p><div class=actions><button type=button onclick="dialog.close()">Cancel</button><button class="primary ${action==='delete'?'red':''}">${label}</button></div></form>`)
+ dialog.querySelector('form').onsubmit=e=>{e.preventDefault();changeBook(action,id,new FormData(e.target))}
+}
+function editor(id=''){
+ const b=bookBy(id)||{}
+ const fields=['title','author','isbn','publisher','edition','subject','topics']
+ formBox(id?'Edit book':'Add book',fields.map(k=>`<label>${k==='isbn'?'ISBN':k==='topics'?'Topics, separated by commas':k[0].toUpperCase()+k.slice(1)}<input name="${k}" value="${safe(b[k]||'')}" maxlength=500 required></label>`).join('')+(id?'':'<div class=actions><label>Total copies<input name=copies type=number min=1 max=500 value=1 required></label><label>Available<input name=available type=number min=0 max=500 value=1 required></label></div>'),id?'edit':'add',id,id?'Save changes':'Add book')
+}
+function removeTitle(id){
+ const b=bookBy(id)
+ formBox('Delete book?',`<p>This permanently deletes <strong style="display:inline;font:inherit;font-weight:bold;margin:0;letter-spacing:0">${safe(b.title)}</strong> and all ${b.total} copies, including ${b.total-b.free} issued. This cannot be undone.</p>`,'delete',id,'Delete book')
+}
+function importBooks(){
+ formBox('Import books',`<p>Upload a UTF-8 CSV or the first sheet of an Excel workbook (.xlsx). Use one row per ISBN, up to 10,000 titles. Duplicate or invalid rows cancel the entire import.</p><a href="/static/books.csv" download>Download CSV template ↓</a><label>Catalog file<input type=file name=file accept=".csv,.xlsx" required></label>`,'import','','Import books')
+}
+async function copies(id){
+ const b=bookBy(id)
+ const res=await fetch('/admin/catalog?id='+id)
+ if(!res.ok||res.redirected)return location.reload()
+ const rows=await res.json()
+ formBox('Manage copies',`<p>${safe(b.title)} · ${b.free} available</p>
+ <div class=copylist>${rows.map(c=>`<div class=member>Copy #${c.number}<span>${c.available?'Available':'Issued'}</span>
+ <button type=button onclick="copyAction('${c.available?'issue':'return'}','${id}',${c.number})">${c.available?'Issue':'Return'}</button>
+ ${c.available&&rows.length>1?`<button type=button class=danger aria-label="Remove copy ${c.number}" onclick="copyAction('remove','${id}',${c.number})">Remove</button>`:'<span></span>'}</div>`).join('')}</div>
+ <label>New available copies<input type=number min=1 max=500 required name=count value=1></label>`,'more',id,'Add copies')
+ dialog.querySelector('.edit button[onclick="dialog.close()"]').textContent='Done'
+}
+function copyAction(action,id,n){
+ if(action==='remove'&&!confirm('Remove copy #'+n+'?'))return
+ const body=new FormData();body.set('number',n);changeBook(action,id,body)
+}
+async function changeBook(action,id,body){
+ for(const [key,value] of Object.entries({csrf,action,id}))body.set(key,value)
+ const form=dialog.querySelector('form')
+ form.querySelectorAll('button').forEach(x=>x.disabled=true)
+ try{
+ const res=await fetch('/admin/catalog',{method:'POST',body})
+ if(res.redirected)return location.reload()
+ if(res.status===413)throw Error('Choose a file under 6 MB.')
+ const data=await res.json()
+ if(!res.ok)throw Error(data.error)
+ books=await (await fetch('/books')).json()
+ notice=data.message
+ render()
+ if(['more','remove','issue','return'].includes(action))await copies(id)
+ else dialog.close()
+ }catch(e){form.querySelector('[role=alert]').textContent=e.message}
+ finally{form.querySelectorAll('button').forEach(x=>x.disabled=false)}
+}

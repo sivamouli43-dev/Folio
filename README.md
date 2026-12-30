@@ -32,3 +32,9 @@ Students can register at /register. Provision staff from the project directory. 
 ```
 
 Select the matching role at login. Click the profile icon to sign out. Sessions expire after eight hours or when the single-server preview restarts. Saved titles and search history are grouped by ID in browser storage and accessible to anyone with access to that browser's storage. Use sample data.
+
+## Manage books
+
+Sign in as an admin and select Manage books. The pencil edits metadata and the trash button asks for confirmation before deleting a title and all copies. Copies lets you add available copies, mark a copy issued or returned, and remove available copies. This tracks status only. Changing an ISBN leaves existing browser bookmarks under the original ISBN.
+
+Import UTF-8 CSV or Excel .xlsx files using the headers in static/books.csv. The sample row is a real importable example. Replace it with your data. Format ISBN cells as text. Use the first worksheet, up to 10,000 titles and 100,000 copies per batch, 1–500 copies per new title. Copies above the available count start as issued. All fields are required. Existing ISBNs are rejected. An invalid row rolls back the batch.
