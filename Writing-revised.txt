@@ -1,0 +1,680 @@
+PROJECT: INTELLIGENT COLLEGE LIBRARY MANAGEMENT SYSTEM WITH SYLLABUS-BASED BOOK RECOMMENDATION
+
+Act as a Senior Full-Stack Developer, Software Architect, Database Designer, and AI/ML Engineer.
+
+I want to develop a complete, professional, practical College Library Management System. This is an academic project, but I want it to be designed like a real-world application that can actually be implemented and used in a college library.
+
+Do not immediately start generating code. First understand the complete requirements, design the architecture, divide the development into phases, and then guide me through implementation step by step.
+
+1. PROJECT OVERVIEW
+
+The project is an Intelligent College Library Management System.
+
+The main objective is to help students and faculty members easily find books available in the college library.
+
+Unlike traditional library management systems, this application has an intelligent search feature.
+
+A student should be able to upload or provide their academic syllabus, and the system should automatically:
+
+1. Understand the subjects and topics mentioned in the syllabus.
+2. Identify books related to those subjects and topics.
+3. Recommend relevant books from the library database.
+4. Display book availability.
+5. Display relevant chapters or sections of the recommended books whenever this information is available.
+
+For example:
+
+A student uploads a syllabus containing:
+
+- Machine Learning
+- Artificial Neural Networks
+- Deep Learning
+- Computer Vision
+
+The system should analyze these topics and search the library database.
+
+It should recommend books such as:
+
+- Introduction to Machine Learning
+- Deep Learning
+- Pattern Recognition and Machine Learning
+- Artificial Intelligence: A Modern Approach
+
+The results should show:
+
+- Book title
+- Author
+- Publisher
+- Edition
+- Relevant topics
+- Matching chapters (if catalogued)
+- Total copies
+- Available copies
+- Book availability status
+
+
+2. DIVISION OF THE PROJECT INTO THREE MAJOR MODULES
+
+Develop the project using the following three major modules.
+
+MODULE 1: LOGIN AUTHENTICATION AND USER MANAGEMENT
+
+Create a secure login and authentication system with three different user roles.
+
+A. Student Login
+
+Students should be able to:
+
+- Register using their college details.
+- Log in using their student ID/roll number and password.
+- View their dashboard.
+- Upload their subject syllabus.
+- Search for books.
+- View recommended books.
+- Check book availability.
+- View their previous searches.
+- View their issued books and due dates, if circulation functionality is implemented.
+
+B. Faculty Login
+
+Faculty members should be able to:
+
+- Log in using faculty ID and password.
+- Access their faculty dashboard.
+- Search books using syllabus-based recommendations.
+- Search books manually.
+- View book availability.
+- Explore books related to their subjects.
+- View their issued books and borrowing history, if implemented.
+
+C. Admin Login
+
+The admin should have complete control over the library management system.
+
+Admin functionalities:
+
+1. Add new books.
+2. Update existing book information.
+3. Delete book records.
+4. Add multiple copies of a book.
+5. Manage book categories and subjects.
+6. Manage authors and publishers.
+7. Update book availability.
+8. Manage student and faculty accounts.
+9. View borrowing and return records, if implemented.
+10. View system statistics and reports.
+11. Import large book datasets through CSV or Excel files.
+12. Manage subject and syllabus information.
+
+Implement role-based access control. Students, faculty, and administrators must only access the functionalities permitted for their roles.
+
+MODULE 2: LARGE-SCALE BOOK DATABASE AND PHYSICAL LIBRARY MANAGEMENT
+
+This module is the foundation of the entire project.
+
+Create a well-structured database containing a large collection of books.
+
+The database should represent a realistic college library rather than containing only a few sample records.
+
+A. Book Information
+
+Each book should contain:
+
+- Unique Book ID
+- ISBN
+- Book Title
+- Author(s)
+- Publisher
+- Edition
+- Publication Year
+- Category
+- Subject
+- Department/Branch
+- Description
+- Keywords
+- Topics covered
+- Chapters
+- Language
+- Total number of copies
+- Available copies
+
+B. Large Dataset Management
+
+I want the application to support a large library database.
+
+Plan for at least 5,000 to 10,000 book records initially, with the ability to expand later.
+
+Implement:
+
+- Bulk book import using CSV/Excel.
+- Duplicate ISBN detection.
+- Book validation.
+- Efficient database queries.
+- Pagination.
+- Filtering by department, subject, author, category, and publication year.
+- Search indexing where appropriate.
+
+Provide a sample dataset with realistic book metadata.
+
+Do not create fake availability information that contradicts the individual copy records.
+
+C. Book Availability
+
+Display availability accurately.
+
+For example:
+
+Book: Deep Learning
+
+Total Copies: 5
+Available Copies: 3
+Issued Copies: 2
+
+If a book is unavailable, clearly display that it is currently issued or otherwise unavailable.
+
+MODULE 3: INTELLIGENT SYLLABUS-BASED BOOK SEARCH AND RECOMMENDATION
+
+THIS IS THE MOST IMPORTANT AND UNIQUE FEATURE OF THE PROJECT.
+
+I want to implement an intelligent search engine that can understand an academic syllabus and recommend relevant books from the library database.
+
+A normal library system searches for exact book titles or keywords.
+
+My system should go beyond that.
+
+It should understand the meaning of syllabus topics and find relevant books even when the book title does not exactly match the syllabus wording.
+
+A. Syllabus Input
+
+Students should have the following options:
+
+1. Upload a syllabus PDF.
+2. Upload a DOCX file.
+3. Paste syllabus text directly into a text area.
+4. Select a subject and enter topics manually.
+
+Support PDF, DOCX, and TXT files initially.
+
+B. Syllabus Processing
+
+After receiving the syllabus, the system should:
+
+1. Extract text from the uploaded document.
+2. Remove unnecessary formatting and characters.
+3. Identify subject names.
+4. Extract individual units.
+5. Identify important topics and subtopics.
+6. Identify technical keywords.
+7. Normalize related terms and synonyms.
+8. Convert the extracted content into a structured representation.
+
+For example, the syllabus might contain:
+
+UNIT I:
+Introduction to Machine Learning
+Supervised Learning
+Unsupervised Learning
+Classification
+Regression
+
+The system should identify these as separate topics and use them for searching.
+
+Do not treat the entire syllabus as one large search query.
+
+C. Intelligent Book Matching
+
+Implement a hybrid search approach.
+
+The system should use:
+
+1. Keyword-based search.
+2. Full-text search.
+3. Semantic similarity search.
+4. Topic-based matching.
+5. Subject/category matching.
+
+Use semantic search to understand related concepts rather than depending entirely on exact keyword matching.
+
+For example:
+
+Syllabus topic: Artificial Neural Networks
+
+Potentially relevant books might contain:
+
+- Neural Networks
+- Deep Learning
+- Computational Intelligence
+- Connectionist Models
+
+These should be considered relevant even if the exact syllabus phrase is not present in the book title.
+
+Use a suitable embedding model and vector similarity search if appropriate.
+
+Evaluate suitable technologies such as:
+
+- Sentence Transformers
+- FAISS or a vector database
+- PostgreSQL full-text search or SQLite FTS5
+- Scikit-learn
+
+Choose an architecture that is practical to implement, explainable, and affordable to run locally.
+
+Do not introduce unnecessary paid APIs.
+
+D. Book Recommendation and Ranking
+
+After matching the syllabus topics with book information, rank the results based on relevance.
+
+Consider:
+
+- Number of matching topics.
+- Semantic similarity.
+- Subject relevance.
+- Chapter-level relevance.
+- Book description relevance.
+- Keyword matches.
+
+Show a relevance score or match percentage, but make it clear that this is an estimated matching score, not a guarantee that the book completely covers the syllabus.
+
+Example:
+
+Student uploads a Deep Learning syllabus.
+
+The system returns:
+
+Book 1: Deep Learning
+Relevance: 96%
+Matching Topics: Neural Networks, CNN, RNN, Deep Learning
+
+Book 2: Artificial Intelligence: A Modern Approach
+Relevance: 82%
+Matching Topics: Machine Learning, Neural Networks, Intelligent Systems
+
+Book 3: Pattern Recognition and Machine Learning
+Relevance: 89%
+Matching Topics: Classification, Regression, Neural Networks
+
+The values above are illustrative. Calculate actual scores from the stored metadata and matching process.
+
+E. Unit-Wise Recommendations
+
+This is an important feature.
+
+Do not only recommend books for the entire syllabus.
+
+Provide recommendations separately for every unit.
+
+Example:
+
+UNIT I – Introduction to Machine Learning
+
+Recommended Books:
+
+- Book A
+- Book B
+- Book C
+
+UNIT II – Neural Networks
+
+Recommended Books:
+
+- Book D
+- Book E
+
+UNIT III – Deep Learning
+
+Recommended Books:
+
+- Book F
+- Book G
+
+This allows students to identify which books are useful for individual units.
+
+F. Display Physical Availability Along With Recommendations
+
+Every recommended book should display its physical availability.
+
+Example result:
+
+Book Name: Deep Learning
+Author: Ian Goodfellow
+Relevance Score: 95%
+
+Matching Topics:
+
+- Neural Networks
+- Convolutional Neural Networks
+- Deep Learning
+
+Availability:
+
+- Total Copies: 4
+- Available Copies: 2
+
+Provide a button to view the book's complete details.
+
+Show the status of each copy separately.
+
+G. Handling Unavailable Books
+
+If a highly relevant book is currently unavailable:
+
+- Still display the recommendation.
+- Clearly indicate that all copies are unavailable.
+- Display the number of issued copies.
+- Optionally suggest other available books with similar content.
+
+Never hide a relevant book simply because it is unavailable.
+
+3. ADDITIONAL FEATURES
+
+After implementing the three main modules, consider the following features:
+
+1. Manual book search.
+2. Advanced filters.
+3. Unit-wise book recommendations.
+4. Search history.
+5. Recently added books.
+6. Popular books.
+7. Similar book recommendations.
+8. Library statistics dashboard.
+9. Book issue and return management.
+10. Due-date tracking.
+11. Admin reports.
+12. CSV/Excel bulk import.
+13. Responsive interface for desktop and mobile.
+
+Treat these as secondary features. Prioritize the three major modules first.
+
+4. TECHNOLOGY STACK
+
+First evaluate and recommend an appropriate technology stack for this project.
+
+My preferred development technologies are:
+
+Backend:
+
+- Python
+- Flask or FastAPI
+
+Frontend:
+
+- HTML5
+- CSS3
+- JavaScript
+- Bootstrap
+
+Database:
+
+- SQLite for initial development or PostgreSQL/MySQL for a scalable deployment.
+
+Document Processing:
+
+- PyMuPDF or pdfplumber for PDF extraction.
+- python-docx for DOCX extraction.
+
+AI/Intelligent Search:
+
+- Sentence Transformers
+- FAISS or an appropriate vector-search solution.
+- Scikit-learn if needed.
+
+You may recommend better alternatives, but explain why before changing the stack.
+
+Avoid unnecessarily complicated technologies.
+
+The project should be implementable on a normal student laptop.
+
+5. DATABASE DESIGN
+
+Before coding, design the database schema.
+
+Consider the following entities:
+
+- Users
+- Students
+- Faculty
+- Admins
+- Books
+- Authors
+- Publishers
+- Categories
+- Subjects
+- Book Topics
+- Book Chapters
+- Book Copies
+- Syllabi
+- Syllabus Units
+- Syllabus Topics
+- Search History
+- Book Recommendations
+- Book Issues
+- Book Returns
+
+Establish appropriate primary keys, foreign keys, unique constraints, and indexes.
+
+Avoid storing multiple unrelated values in one database column.
+
+Explain the relationship between every important table.
+
+Provide an ER diagram using Mermaid before implementing the database.
+
+6. USER INTERFACE DESIGN
+
+Create a professional college library portal.
+
+The interface should be modern, clean, and easy to navigate.
+
+Required pages:
+
+1. Landing Page
+2. Login Page
+3. Student Registration Page
+4. Student Dashboard
+5. Faculty Dashboard
+6. Admin Dashboard
+7. Book Management Page
+8. Book Details Page
+9. Syllabus Upload Page
+10. Syllabus Analysis Page
+11. Unit-Wise Recommendations Page
+12. Search Results Page
+13. User Management Page
+14. Library Reports Page
+
+Student Dashboard
+
+Include:
+
+- Welcome section.
+- Upload syllabus option.
+- Search books option.
+- Recommended books.
+- Recent searches.
+- Issued books.
+- Library information.
+
+Admin Dashboard
+
+Include:
+
+- Total books.
+- Total physical copies.
+- Available copies.
+- Issued copies.
+- Registered students.
+- Registered faculty.
+- Books by category.
+- Recent library activities.
+
+Design Expectations
+
+- Professional college portal appearance.
+- Responsive layout.
+- Consistent color scheme.
+- Sidebar navigation.
+- Modern cards.
+- Search bars and filters.
+- Proper icons.
+- Smooth but subtle animations.
+- Clear book availability indicators.
+
+Do not sacrifice usability for unnecessary animations.
+
+7. DEVELOPMENT APPROACH
+
+IMPORTANT: Build this project incrementally.
+
+Do not generate the entire project in one response.
+
+Follow this exact development sequence:
+
+PHASE 1 – REQUIREMENT ANALYSIS
+
+- Understand all requirements.
+- Identify possible challenges.
+- Recommend the technology stack.
+- Define system architecture.
+- Divide the project into modules.
+
+PHASE 2 – DATABASE DESIGN
+
+- Design database tables.
+- Define relationships.
+- Create the ER diagram.
+- Explain how physical book copies will be managed.
+
+PHASE 3 – PROJECT SETUP
+
+- Create the project directory structure.
+- Set up the Python environment.
+- Install dependencies.
+- Configure the database.
+- Create the initial application.
+
+PHASE 4 – AUTHENTICATION
+
+- Implement student login and registration.
+- Implement faculty login.
+- Implement admin login.
+- Implement role-based access.
+- Test authentication.
+
+PHASE 5 – BOOK DATABASE
+
+- Implement book CRUD operations.
+- Implement individual copy management.
+- Implement CSV/Excel import.
+- Insert sample book records.
+- Test database queries.
+
+PHASE 6 – NORMAL BOOK SEARCH
+
+- Implement title search.
+- Implement author search.
+- Implement subject search.
+- Implement filters.
+- Display availability.
+
+PHASE 7 – SYLLABUS PROCESSING
+
+- Implement PDF upload.
+- Implement DOCX upload.
+- Implement text extraction.
+- Extract units and topics.
+- Structure syllabus information.
+
+PHASE 8 – INTELLIGENT SEARCH ENGINE
+
+- Implement keyword search.
+- Implement semantic search.
+- Implement hybrid matching.
+- Implement relevance scoring.
+- Implement unit-wise recommendations.
+- Test the matching accuracy using different syllabi.
+
+PHASE 9 – FINAL INTEGRATION
+
+- Integrate all three modules.
+- Implement availability updates.
+- Test the complete workflow.
+
+PHASE 10 – TESTING AND DEPLOYMENT
+
+- Perform functional testing.
+- Test multiple user roles.
+- Test large datasets.
+- Test document processing.
+- Test search accuracy.
+- Fix bugs.
+- Prepare deployment instructions.
+
+8. IMPORTANT DEVELOPMENT RULES
+
+Follow these rules throughout the project:
+
+1. Do not skip any requirement.
+2. Do not start coding before presenting the architecture.
+3. Do not generate all files at once.
+4. Develop one phase at a time.
+5. Explain the purpose of every important file.
+6. Provide complete executable code when implementing a feature.
+7. Mention the exact filename for every code block.
+8. Explain where each file should be created.
+9. Provide installation commands.
+10. Provide commands to run the application.
+11. Include database initialization instructions.
+12. Test each module before moving to the next.
+13. Do not replace existing working code unnecessarily.
+14. Maintain a consistent project directory structure.
+15. Never silently remove an existing requirement.
+16. Handle exceptions and invalid inputs.
+17. Follow basic security practices, including password hashing and file-upload validation.
+18. Never expose passwords or secret keys in frontend code.
+19. Do not fabricate book availability or matching results.
+20. Make the project functional, not just a frontend demonstration.
+
+When you modify an existing file, provide the complete updated file rather than isolated snippets whenever practical.
+
+If an error occurs, help debug the actual error instead of rewriting the entire project.
+
+9. FINAL EXPECTED RESULT
+
+The final application should demonstrate the following complete workflow:
+
+1. A student logs into the library portal.
+2. The student uploads their academic syllabus PDF.
+3. The system extracts the syllabus units and topics.
+4. The intelligent search engine analyzes the extracted topics.
+5. The engine searches the complete library database.
+6. The system identifies relevant books.
+7. Books are ranked according to their relevance.
+8. Recommendations are displayed unit-wise.
+9. Each recommendation displays its available copies.
+
+The admin should be able to maintain the book database and individual copies.
+
+The faculty should be able to use the same intelligent search functionality.
+
+The system must work with real uploaded documents and actual database records.
+
+10. YOUR FIRST TASK
+
+For now, DO NOT WRITE ANY CODE.
+
+Start by providing:
+
+1. Your understanding of the project.
+2. A detailed system architecture.
+3. A complete explanation of the three major modules.
+4. Recommended technology stack with reasons.
+5. Database ER diagram.
+6. Project folder structure.
+7. Explanation of how syllabus-based intelligent search will work internally.
+8. How 5,000–10,000 or more book records can be handled efficiently.
+9. Major technical challenges and their solutions.
+10. A realistic implementation roadmap.
+
+After presenting these, wait for my approval before starting Phase 1 implementation.
+
+Remember: The syllabus-based intelligent book recommendation system is the central feature of this project. Give it the highest priority during architecture and development.
