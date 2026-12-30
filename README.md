@@ -18,9 +18,9 @@ Try pasting these lines or upload a text-based syllabus. File input takes preced
     Unit I: Sorting and Data Structures
     Unit II: Neural Networks
 
-The matcher checks topic words within each numbered unit and expands a few abbreviations. Results stay in memory until refresh. Searches and bookmarks persist in browser storage. Use sample documents only. The preview uses self-reported student and faculty IDs. College verification, login throttling, isolated document processing, OCR, semantic ranking and live circulation data remain future work.
+The matcher uses local MiniLM embeddings, topic phrases and selected chapter references. Results stay in memory until refresh. Searches and bookmarks persist in browser storage. Use sample documents only. The preview uses self-reported student and faculty IDs. College verification, login throttling, isolated document processing, OCR, institutional identity integration remain future work.
 
-Next steps include admin catalog import, normalized topic and chapter tables, indexed search and semantic ranking. The separate application can reuse the backend after authentication is added.
+Next steps include admin catalog import, expanded chapter metadata and persistent vector indexing. The separate application can reuse the backend after authentication is added.
 
 ## Accounts
 
@@ -46,3 +46,9 @@ Admin → Circulation → Issue book assigns a copy to a registered student or f
 Pre-existing or imported issued copies without borrowers are unassigned. Return them through Manage books → Copies. They are excluded from overdue counts.
 
 This preview seeds the requested mprasad administrator with a password hash. Remove the demo seed and rotate the account password before deployment. Faculty self-registration does not verify institutional affiliation.
+
+## Syllabus recommendations
+
+Sign in as student or faculty and choose Upload syllabus → Try a sample syllabus. The parser recognizes numbered units, modules and chapters. Limit each request to 60 units and 300 topic phrases. The local English model in model/ is the quantized ONNX version of sentence-transformers/all-MiniLM-L6-v2 distributed by https://huggingface.co/Xenova/all-MiniLM-L6-v2 under Apache 2.0. The tokenizer and model are bundled for offline inference. Catalog vectors are cached in server memory.
+
+semantic.py combines normalized vector similarity with exact phrase matches. Estimated relevance weights average best topic similarity across the unit at 65%, the strongest match at 25% and presence of a linked chapter at 10%. Weak similarities below 0.48 contribute zero to the average. The top ten titles clearing the 0.52 best-match threshold are shown. This score does not estimate probability of exam coverage. chapters.py maps selected topics for the seven original ISBNs. New editions without mappings can still be recommended.

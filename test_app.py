@@ -102,3 +102,17 @@ class TestCatalog(unittest.TestCase):
         wb.save(buf)
         buf.seek(0)
         check('import',file=(buf,'books.xlsx'))
+
+    def test_semantic_retrieval(self):
+        from semantic import recommend
+        from app import books
+        results=recommend('UNIT-I: cleaning messy datasets\nModule 2: CNN, Computer Vision',books())
+        first=results[0]['books'][0]
+        self.assertEqual(first['title'],'Python for Data Analysis')
+        self.assertIn('Data cleaning',first['hits'])
+        self.assertTrue(first['chapters'][0].startswith('Ch. 7'))
+        self.assertEqual(results[1]['books'][0]['title'],'Deep Learning')
+        for unit in results:
+            scores=[book['score'] for book in unit['books']]
+            self.assertEqual(scores,sorted(scores,reverse=True))
+            self.assertTrue(all(0<=s<=100 for s in scores))

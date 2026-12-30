@@ -54,26 +54,18 @@ def match():
                 with zipfile.ZipFile(file) as z:
                     if sum(i.file_size for i in z.infolist())>25000000: raise ValueError
                 file.seek(0)
-                data='\n'.join(p.text for p in Document(file).paragraphs)
+                doc=Document(file)
+                data='\n'.join(block.text if hasattr(block,'text') else '\n'.join(' '.join(c.text for c in row.cells) for row in block.rows) for block in doc.iter_inner_content())
             elif ext=='.txt': data=file.read().decode()
             else: raise ValueError
         except Exception: return 'Cannot read file',400
     if not data.strip() or len(data)>100000:return 'Invalid text',400
-    units=re.split(r'(?im)^\s*(?:unit|module)\s+([ivx]+|\d+)\b',data)
-    pairs=zip(units[1::2],units[2::2]) if len(units)>1 else [('',data)]
-    result=[]
-    catalogue=books()
-    for number,body in pairs:
-        words=set(re.findall('[a-z0-9]+',body.lower()))
-        for alias,terms in {'ml':'machine learning','ai':'artificial intelligence','cnn':'convolutional networks','ann':'neural networks','dsa':'data structures algorithms','rnn':'neural networks'}.items():
-            if alias in words: words.update(terms.split())
-        matches=[]
-        for b in catalogue:
-            hits=[t for t in b['topics'].split(', ') if set(t.lower().split())<=words]
-            if hits: matches.append(dict(**b,hits=hits))
-        result.append(dict(unit='Unit '+number if number else 'All topics',books=sorted(matches,key=lambda b:-len(b['hits']))))
-    return result
+    try:
+        return recommend(data,books())
+    except ValueError as exc:
+        return str(exc),400
 
+from semantic import recommend
 import secrets
 import click
 from flask import session, g, render_template, redirect, abort

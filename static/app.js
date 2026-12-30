@@ -47,7 +47,7 @@ function render(){
  html=page===0?`<h1>Admin dashboard</h1><div class=toolbar><p>Library overview</p><button class=primary onclick="go(1)">Manage books →</button></div><div class=grid>${[['Book titles',books.length],['Available copies',free],['Issued copies',total-free],['Members',members]].map(([name,n])=>`<div class=stats>${name}<h2>${n}</h2></div>`).join('')}</div><div class=row><h2>Recent registrations</h2><button onclick="go(2)">All members →</button></div>`:'<h1>Members</h1>'
  html+=Array.from(directory.children).slice(0,page===0?5:members).map(x=>x.outerHTML).join('')
  }
- if(page===2&&!admin)html+=`<p>Ranked by the number of matching catalog topics in each unit.</p><button class=primary onclick="upload()">New syllabus</button>`+results.map(r=>'<div class=row><h2>'+r.unit+'</h2></div>'+grid(r.books)).join('')
+ if(page===2&&!admin)html=syllabusPage()
  if(page===3)html+='<p>Bookmarks saved on this device.</p>'+(saved.length?grid(books.filter(b=>saved.includes(b.isbn))):'<button class=primary onclick="go(1)">Browse books</button>')
  if(page===0||page===4)html+='<div class=row><h2>Recent searches</h2></div>'+(recent.length?recent.map((x,i)=>`<button class=history onclick="searchAgain(${i})">${icon('history')}<span></span></button>`).join(''):'<p>Your searches will appear here.</p>')
  if(page===5)html=loanView()
@@ -73,14 +73,15 @@ function detail(id){
  modal(`${cover(b)}<h2>${safe(b.title)}</h2><p>${safe(b.author)}<br>${safe(b.publisher)} · ${safe(b.edition)} edition<br>ISBN ${id}</p>${safe(b.topics)}<p>${b.free} available · ${b.total-b.free} issued · ${b.total} total</p><button class=primary onclick="toggle('${id}');dialog.close()">${saved.includes(id)?'Remove from saved':'Save book'}</button>`)
 }
 function upload(){
- modal(`<h2>Upload syllabus</h2><p>Choose a text-based PDF, DOCX or TXT file up to 5 MB, or paste your topics below.</p><form><input type=file aria-label="Syllabus file" name=file accept=".pdf,.docx,.txt"><textarea rows=5 name=text aria-label="Syllabus text" placeholder="Unit I: Sorting, Data Structures&#10;Unit II: Machine Learning"></textarea><button class=primary>Find books</button><p role=alert></p></form>`)
+ modal(`<h2>Upload syllabus</h2><p>Choose a text-based PDF, DOCX or TXT file up to 5 MB, or paste your topics below.</p><form><input type=file aria-label="Syllabus file" name=file accept=".pdf,.docx,.txt"><textarea rows=5 name=text aria-label="Syllabus text" placeholder="Unit I: Sorting, Data Structures&#10;Unit II: Machine Learning"></textarea><button class=primary>Find books</button><button type=button class=sample onclick="sampleTopics(this.form)">Try a sample syllabus</button><p role=alert></p></form>`)
  dialog.querySelector('form').onsubmit=async e=>{
  e.preventDefault();const form=e.target
  form.querySelector('button').disabled=true
+ form.querySelector('p').textContent='Analyzing units and matching catalog topics…'
  try{
  const body=new FormData(form);body.append('csrf',csrf);const res=await fetch('/match',{method:'POST',body})
- if(!res.ok)throw Error()
- results=await res.json();dialog.close();go(2)
+ if(!res.ok){form.querySelector('p').textContent=res.status===400?await res.text():'Check your file size and sign-in.';return}
+ results=await res.json();activeUnit=0;dialog.close();go(2)
  }catch{form.querySelector('p').textContent='Enter topics or select a readable syllabus under 5 MB.'}
  finally{form.querySelector('button').disabled=false}
  }
@@ -224,3 +225,31 @@ function acceptReturn(id,n){
  <input type=hidden name=number value="${n}"><input type=hidden name=loan value="${l?.id||''}">`,'return',id,'Confirm return')
 }
 window.addEventListener('focus',()=>{if(!dialog.open)refreshLibrary().then(render)})
+
+let activeUnit=0
+async function sampleTopics(form){
+ form.reset()
+ form.elements.text.value=await (await fetch('/static/sample-syllabus.txt')).text()
+ form.requestSubmit()
+}
+function syllabusPage(){
+ const unit=results[activeUnit]
+ const matches=unit.books.filter(b=>bookBy(b.isbn))
+ return `<div class=toolbar><h1>Syllabus matches</h1><button class=primary onclick="upload()">${icon('upload')} New syllabus</button></div>
+ <p>Estimated relevance combines topic similarity, unit coverage and chapter matches. A high score doesn’t guarantee full coverage.</p>
+ <div class="actions tabs units">${results.map((r,i)=>`<button class="${activeUnit===i?'primary':'outline'}" aria-pressed="${activeUnit===i}" onclick="activeUnit=${i};render()">${safe(r.unit)}</button>`).join('')}</div>
+ <div class=unitInfo><strong>${icon('sparkles')} ${safe(unit.unit)}</strong>${safe(unit.topics.join(' · '))}</div>
+ <div class=row><h2>Recommended books</h2><em>${matches.length} matches</em></div>
+ ${matches.map(r=>{
+ const b=bookBy(r.isbn)
+ return `<div class=recommend>
+ <button class=thumb onclick="detail('${b.isbn}')" aria-label="View book details">${cover(b)}</button>
+ <div class=explain><button onclick="detail('${b.isbn}')">${safe(b.title)}</button>
+ <em>${safe(b.author)} · ${safe(b.edition)} edition</em>
+ <div class=chips>${r.hits.map(h=>`<span>${safe(h)}</span>`).join('')}</div>
+ <div class=refs>Relevant chapters</div>${r.chapters.length?r.chapters.map(c=>`<div class=reference>${safe(c)}</div>`).join(''):'<em>No chapter references cataloged for this match.</em>'}</div>
+ <div class=metrics><div class=percent>${r.score}% match</div><progress value="${r.score}" max=100></progress>
+ <span class="status ${b.free?'':'out'}">${b.free} of ${b.total} available</span>
+ <button class=outline onclick="detail('${b.isbn}')">View details →</button></div></div>`
+ }).join('')||'<p>No close matches in the current catalog. Try more specific topics.</p>'}`
+}

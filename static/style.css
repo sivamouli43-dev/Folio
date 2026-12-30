@@ -62,3 +62,21 @@ dialog{overflow-wrap:anywhere}
 .loanrow>div:first-child{font-weight:bold;flex:1.4}
 .edit select{display:block;width:100%;font:inherit;font-size:14px;background:white;border:1px solid #ccdad4;border-radius:9px;padding:12px;color:#182e29;margin-top:6px}
 @media(max-width:930px){nav button{white-space:nowrap;font-size:10px;letter-spacing:-.25px}.loanrow{display:grid}.tabs button{padding:10px 12px}.loanSummary{padding:15px}.loanSummary button{font-size:13px}.copylist .member{overflow-wrap:anywhere}}
+.sample{margin-top:16px;font-size:14px;color:#11654d}
+.units{flex-wrap:wrap;gap:9px}
+.unitInfo{display:flex;align-items:center;gap:18px;padding:17px 21px;border-radius:13px;background:#e4f1ea;color:#315949;line-height:1.6;overflow-wrap:anywhere}
+.unitInfo strong{display:flex;font:bold 15px Arial;letter-spacing:0;margin:0;white-space:nowrap}
+.recommend{display:grid;grid-template-columns:154px 1fr 155px;gap:26px;background:white;border:1px solid #dfe8e2;border-radius:17px;margin-bottom:17px;padding:21px;overflow-wrap:anywhere}
+.thumb{justify-content:center;background:#f1eee6;border-radius:11px;padding:16px 0}
+.thumb img{height:152px;max-width:82%}
+.explain button{font:bold 21px Georgia;text-align:left}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:15px 0}
+.chips span{background:#eff4f7;color:#375667;font-size:12px;padding:6px 10px;border-radius:8px}
+.refs{font-size:13px;font-weight:bold;margin:8px 0 4px}
+.reference{font-size:13px;color:#596c65;line-height:1.65}
+.metrics{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.percent{font-weight:bold;color:#146648;font-size:19px}
+.metrics progress{accent-color:#26795c;width:122px;height:9px}
+.metrics .status{margin:6px 0 12px}
+@media(max-width:1050px){.recommend{grid-template-columns:105px 1fr 130px;gap:15px}.metrics .outline{padding:9px}.thumb img{height:auto}}
+@media(max-width:690px){.recommend{grid-template-columns:74px 1fr;padding:12px;gap:12px}.thumb{align-self:start}.metrics{grid-column:1/-1;flex-direction:row;flex-wrap:wrap;justify-content:space-between}.metrics progress{display:none}.percent,.metrics .outline,.metrics .status{font-size:12px;margin:0}.explain button{font-size:17px}.unitInfo{display:block}.unitInfo strong{margin-bottom:6px}}
