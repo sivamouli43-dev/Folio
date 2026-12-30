@@ -119,6 +119,17 @@ with connect() as db:
     CREATE INDEX IF NOT EXISTS by_member ON loans(borrower,returned);
     """)
 
+    db.execute('''CREATE TABLE IF NOT EXISTS access_state(
+        id TEXT PRIMARY KEY COLLATE NOCASE, blocked INTEGER DEFAULT 0, version INTEGER DEFAULT 0)''')
+    db.execute('''CREATE VIEW IF NOT EXISTS enabled_users AS
+        SELECT u.*,coalesce(s.version,0) version FROM users u LEFT JOIN access_state s ON s.id=u.id
+        WHERE coalesce(s.blocked,0)=0 ''')
+
+    db.execute('''CREATE TABLE IF NOT EXISTS storage_keys(
+        id TEXT PRIMARY KEY COLLATE NOCASE, generation TEXT NOT NULL)''')
+    db.execute('''CREATE TABLE IF NOT EXISTS past_loans(
+        isbn TEXT, title TEXT,number INTEGER, issued TEXT,due TEXT,returned TEXT,role TEXT)''')
+
 @app.before_request
 def access():
     if request.endpoint=='static':
@@ -127,8 +138,10 @@ def access():
     if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
         abort(400,'Session expired. Refresh the page and try again.')
     with connect() as db:
-        g.user=db.execute('SELECT id,name,role,department FROM users WHERE id=?',
-                          (session.get('uid'),)).fetchone()
+        g.user=db.execute('SELECT id,name,role,department,(SELECT generation FROM storage_keys WHERE id=enabled_users.id) generation FROM enabled_users WHERE id=? AND version=?',
+                          (session.get('uid'),session.get('version',0))).fetchone()
+    if request.path.startswith('/admin/') and (not g.user or g.user['role']!='admin'):
+        abort(403)
     if request.endpoint not in ('home','register') and not g.user:
         if request.endpoint in ('books','match'):
             abort(401)
@@ -143,10 +156,14 @@ def private(response):
     response.headers['X-Content-Type-Options']='nosniff'
     return response
 
-def sign_in(uid,role):
+def sign_in(uid,role,version=None):
+    if version is None:
+        with connect() as db:
+            version=db.execute('SELECT version FROM enabled_users WHERE id=?',(uid,)).fetchone()[0]
     session.clear()
     session.permanent=True
     session['uid']=uid
+    session['version']=version
     return redirect('/'+role)
 
 @app.route('/',methods=['GET','POST'])
@@ -156,10 +173,10 @@ def home():
     error=''
     if request.method=='POST':
         with connect() as db:
-            u=db.execute('SELECT * FROM users WHERE id=? AND role=?',
+            u=db.execute('SELECT * FROM enabled_users WHERE id=? AND role=?',
                          (request.form['uid'].strip(),request.form['role'])).fetchone()
         if u and check_password_hash(u['password_hash'],request.form['password']):
-            return sign_in(u['id'],u['role'])
+            return sign_in(u['id'],u['role'],u['version'])
         if request.form['role']=='faculty':
             with connect() as db:
                 pending=db.execute('SELECT password_hash FROM faculty_requests WHERE id=?',
@@ -214,7 +231,7 @@ def dashboard(role):
     members=[]
     if role=='admin':
         with connect() as db:
-            members=db.execute('SELECT name,id,role,department FROM users ORDER BY rowid DESC').fetchall()
+            members=db.execute("SELECT name,id,role,department FROM users WHERE role IN ('student','faculty') ORDER BY rowid DESC").fetchall()
     return render_template('dashboard.html',user=dict(g.user),members=members)
 
 import csv
@@ -349,7 +366,7 @@ def circulate(db,action,isbn,data):
     number=data.get('number','')
     staff=g.user['id']
     if action=='issue':
-        member=db.execute("SELECT id FROM users WHERE id=? AND role IN ('student','faculty')",
+        member=db.execute("SELECT id FROM enabled_users WHERE id=? AND role IN ('student','faculty')",
                           (data.get('borrower','').strip(),)).fetchone()
         if not member:
             raise ValueError('Select a registered student or faculty member.')
@@ -386,7 +403,11 @@ def loans():
             FROM loans l JOIN users u ON u.id=l.borrower WHERE ? OR l.borrower=?
             ORDER BY l.returned IS NOT NULL,l.returned DESC,l.due,l.id DESC""",(admin,g.user['id']))
         records=[dict(r) for r in rows]
-        members=[dict(r) for r in db.execute("SELECT id,name,role FROM users WHERE role!='admin' ORDER BY name")] if admin else []
+        if admin:
+            records.extend(dict(r) for r in db.execute(
+                "SELECT *,NULL id,'Archived' borrower,'Deleted member' name FROM past_loans"))
+            records.sort(key=lambda x:x['returned'] or '9999-12-31',reverse=True)
+        members=[dict(r) for r in db.execute("SELECT id,name,role FROM enabled_users WHERE role!='admin' ORDER BY name")] if admin else []
     return dict(records=records,members=members,today=today.isoformat(),defaultDue=(today+timedelta(days=14)).isoformat())
 
 
@@ -416,3 +437,57 @@ def faculty_requests():
             db.execute('DELETE FROM faculty_requests WHERE request_id=?',(rid,))
             flash(row['name']+(' was approved.' if decision=='approve' else ' was declined.'))
     return redirect('/admin')
+
+from flask import send_file
+from reports import snapshot, export_pdf, export_excel
+
+@app.route('/admin/members',methods=['GET','POST'])
+def manage_members():
+    with connect() as db:
+        if request.method=='GET':
+            return [dict(r) for r in db.execute("""
+                SELECT u.id,u.name,u.department,u.role,coalesce(s.blocked,0) blocked,
+                       count(l.id) borrowed, count(l.id)-count(l.returned) active
+                FROM users u LEFT JOIN access_state s ON u.id=s.id
+                LEFT JOIN loans l ON u.id=l.borrower
+                WHERE u.role IN ('student','faculty') GROUP BY u.rowid ORDER BY u.rowid DESC""")]
+        db.execute('BEGIN IMMEDIATE')
+        member=db.execute("SELECT id,role FROM users WHERE id=? AND role IN ('student','faculty')",
+                          (request.form['id'],)).fetchone()
+        if not member:
+            abort(404)
+        uid=member['id']
+        action=request.form['action']
+        if action=='edit':
+            name=request.form['name'].strip()
+            dept=request.form['department'].strip()
+            if not 1<=len(name)<=70 or not 1<=len(dept)<=80:
+                return dict(error='Enter a name and department.'),400
+            db.execute('UPDATE users SET name=?, department=? WHERE id=?',(name,dept,uid))
+        elif action in ('block','unblock','delete'):
+            if action=='delete':
+                if db.execute('SELECT 1 FROM loans WHERE borrower=? AND returned IS NULL',(uid,)).fetchone():
+                    return dict(error='Return all outstanding books before deleting this account.'),409
+                db.execute('''INSERT INTO past_loans SELECT isbn,title,number,issued,due,returned,?
+                              FROM loans WHERE borrower=?''',(member['role'],uid))
+                db.execute('DELETE FROM loans WHERE borrower=?',(uid,))
+                db.execute('DELETE FROM users WHERE id=?',(uid,))
+                db.execute('INSERT OR REPLACE INTO storage_keys VALUES(?,?)',(uid,secrets.token_hex(12)))
+            db.execute('''INSERT INTO access_state(id,blocked,version) VALUES(?,?,1)
+                       ON CONFLICT(id) DO UPDATE SET blocked=excluded.blocked,version=version+1''',
+                       (uid,action=='block'))
+        else:
+            abort(400)
+    return dict(ok=True)
+
+@app.get('/admin/reports/<kind>')
+def report(kind):
+    with connect() as db:
+        db.execute('BEGIN')
+        data=snapshot(db,date.today())
+    if kind=='summary':
+        return data
+    if kind not in ('pdf','xlsx'):
+        abort(404)
+    output=export_pdf(data) if kind=='pdf' else export_excel(data)
+    return send_file(output,as_attachment=True,download_name=f"Folio-{data['date']}.{kind}")

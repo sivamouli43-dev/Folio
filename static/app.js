@@ -1,5 +1,5 @@
 const admin=account.role==='admin',faculty=account.role==='faculty'
-const key=account.id+':'
+const key=account.id+':'+(account.generation?account.generation+':':'')
 function safe(text){const node=document.createElement('span');node.textContent=text;return node.innerHTML.replaceAll('&quot;', '&amp;quot;').replaceAll(String.fromCharCode(34),'&quot;')}
 const pages=['Dashboard','Browse books','Syllabus','Saved books','History']
 const icons=['layout-dashboard','library-big','file-text','bookmark','history']
@@ -10,9 +10,11 @@ let ledger={records:[],members:[]},filterLoans='Issued'
 pages.push(admin?'Circulation':'My loans')
 icons.push('book-open-check')
 if(faculty)pages[3]='Reading list'
-if(admin){pages[1]='Manage books';pages[2]='Members';icons[2]='users'}
+if(admin){pages[1]='Manage books';pages[2]='Members';icons[2]='users';pages.push('Reports');icons.push('chart-column')}
 document.querySelector('nav').innerHTML=pages.map((p,i)=>`<button onclick="go(${i})">${icon(icons[i])}${p}</button>`).join('')
 function go(i){
+ if(admin&&i===6)loadReport()
+ if(admin&&i===2)loadMembers()
  if(i===2&&!admin&&!results.length)return upload()
  notice='';offset=0;page=i;q.value='';render();scrollTo(0,0)
 }
@@ -50,18 +52,21 @@ function render(){
  const free=books.reduce((n,b)=>n+b.free,0),total=books.reduce((n,b)=>n+b.total,0)
  html=page===0?`<h1>Admin dashboard</h1><div class=toolbar><p>Library overview</p><button class=primary onclick="go(1)">Manage books →</button></div><div class=grid>${[['Book titles',books.length],['Available copies',free],['Issued copies',total-free],['Members',members]].map(([name,n])=>`<div class=stats>${name}<h2>${n}</h2></div>`).join('')}</div><div class=row><h2>Recent registrations</h2><button onclick="go(2)">All members →</button></div>`:'<h1>Members</h1>'
  html=page===0?html.replace('<div class=row><h2>Recent registrations','<div id=requests></div><div class=row><h2>Recent registrations'):html+'<div id=requests></div>'
- html+=Array.from(directory.children).slice(0,page===0?5:members).map(x=>x.outerHTML).join('')
+ if(page===2)html='<h1>Member management</h1><div id=requests></div>'+memberPanel()
+ else html+=Array.from(directory.children).slice(0,5).map(x=>x.outerHTML).join('')
  }
  if(page===2&&!admin)html=syllabusPage()
  if(page===3)html+='<p>Bookmarks saved on this device.</p>'+(saved.length?grid(books.filter(b=>saved.includes(b.isbn))):'<button class=primary onclick="go(1)">Browse books</button>')
  if(page===0||page===4)html+='<div class=row><h2>Recent searches</h2></div>'+(recent.length?recent.map((x,i)=>`<button class=history onclick="searchAgain(${i})">${icon('history')}<span></span></button>`).join(''):'<p>Your searches will appear here.</p>')
  if(page===5)html=loanView()
+ if(admin&&page===6)html=reportPanel()
  if(page===0){
  const marker=admin?'<div class=row><h2>Recent registrations':'<div class=row><h2>'
  html=html.replace(marker,loanSummary()+marker)
  }
  content.innerHTML=html
  if(admin)drawRequests()
+ if(admin&&page===2)drawMembers()
  document.querySelectorAll('.history span').forEach((s,i)=>s.textContent=recent[i])
  lucide.createIcons()
 }
@@ -238,6 +243,8 @@ function acceptReturn(id,n){
 }
 window.addEventListener('focus',async()=>{
  if(dialog.open)return
+ if(admin&&page===6)return loadReport()
+ if(admin&&page===2)return loadMembers()
  await refreshLibrary()
  if(dialog.open)return
  const form=document.querySelector('.filters')

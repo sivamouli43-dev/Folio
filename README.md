@@ -64,3 +64,9 @@ collection_data.py loads the new titles once. A one-time migration adds three av
 Students register immediately. Faculty requests are stored separately with a password hash. Admin dashboard and Members show pending requests, refreshed every 15 seconds while visible. Approval creates the account and removes the request in one transaction. Declining removes the request and allows reapplication. Existing accounts are unchanged.
 
 Browse books and Manage books combine keyword search with partial subject and author matches, category and availability. Categories use Library of Congress classification prefixes for the expanded catalog, Computer science for the seven starter titles and the subject for additional manual entries. An available title has at least one available copy. The initial 15,007 copies are demonstration inventory only.
+
+## Member management and reporting
+
+Admins can open Members to search student and faculty records, filter by role and status, view borrowing totals, edit names and departments, and block or unblock accounts. IDs and roles stay fixed. Blocking invalidates prior sessions on their next request and prevents new loans. Return outstanding loans before deleting an account. Deleted borrowers' past loans remain in aggregate reports without their ID or name. A reused ID gets a separate browser storage namespace. Browser-local history and bookmarks are not remotely erased.
+
+Reports summarizes titles by category, inventory, membership, and six calendar months of recorded issues and returns. The snapshot uses server dates. PDF and Excel downloads are generated from the same statistics. The 15 unassigned starter copies are included in inventory totals and excluded from monthly activity.

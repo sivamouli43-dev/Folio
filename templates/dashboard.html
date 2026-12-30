@@ -6,6 +6,7 @@
 <dialog><button class=close onclick="this.parentNode.close()" aria-label=Close>×</button><article></article></dialog>
 <script>const account={{user|tojson}},csrf={{session.csrf|tojson}}</script>
 {% if user.role=='admin' %}
+<script src="/static/admin.js"></script>
 <template id="directory">
 {% for m in members %}<div class=member><div>{{m.name}}<em>{{m.id}}</em></div><div>{{m.role.title()}}<em>{{m.department}}</em></div></div>{% endfor %}
 </template>

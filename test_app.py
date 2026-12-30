@@ -161,3 +161,43 @@ class TestCatalog(unittest.TestCase):
             self.assertEqual(result.location,'/admin')
             self.assertEqual(admin.get('/admin/requests').json,[])
         self.assertEqual(user.post('/',data=data).location,'/faculty')
+
+    def test_control_and_reporting(self):
+        from app import connect
+        from openpyxl import load_workbook
+        a=app.test_client()
+        u=app.test_client()
+        with connect() as db:
+            db.execute("INSERT INTO users VALUES('A01','Admin','Library','admin','unused')")
+            db.execute("DELETE FROM access_state")
+        for client,uid in [(u,'ST101'),(a,'A01')]:
+            with client.session_transaction() as sess:
+                sess.update(uid=uid,csrf='test')
+        def change(action,uid='ST101',**kw):
+            return a.post('/admin/members',data=dict(csrf='test',id=uid,action=action,**kw))
+        self.assertEqual(u.get('/admin/reports/pdf').status_code,403)
+        self.assertEqual(u.get('/admin/members').status_code,403)
+        self.assertEqual(change('delete','A01').status_code,404)
+        self.assertEqual(change('edit',name='Student',department='Art').status_code,200)
+        self.assertEqual(change('block').status_code,200)
+        self.assertEqual(u.get('/loans').status_code,302)
+        issue=dict(action='issue',id='9780262046305',number=1,borrower='ST101',due='2099-01-01',csrf='test')
+        self.assertEqual(a.post('/admin/catalog',data=issue).status_code,400)
+        self.assertEqual(change('unblock').status_code,200)
+        self.assertEqual(u.get('/books').status_code,401)
+        self.assertEqual(a.post('/admin/catalog',data=issue).status_code,200)
+        self.assertEqual(change('delete').status_code,409)
+        loan=a.get('/loans').json['records'][0]['id']
+        issue.update(action='return',loan=loan)
+        self.assertEqual(a.post('/admin/catalog',data=issue).status_code,200)
+        before=a.get('/admin/reports/summary').json
+        self.assertEqual(change('delete').status_code,200)
+        self.assertEqual(a.get('/loans').json['records'][0]['name'],'Deleted member')
+        info=a.get('/admin/reports/summary').json
+        self.assertEqual(info['months'],before['months'])
+        wb=load_workbook(io.BytesIO(a.get('/admin/reports/xlsx').data))
+        self.assertEqual(dict(list(wb['Overview'].values)[1:]),info['stats'])
+        self.assertEqual(len(wb['Categories']._charts),1)
+        pdf=pymupdf.open(stream=a.get('/admin/reports/pdf').data,filetype='pdf')
+        self.assertIn('Library report',pdf[0].get_text())
+        self.assertIn(format(info['stats']['Total copies'],','),pdf[0].get_text())
