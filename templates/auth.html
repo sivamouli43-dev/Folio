@@ -1,0 +1,24 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Folio · College Library</title><link rel=stylesheet href="/static/style.css">
+<body class=auth>
+<div class=intro><strong><i data-lucide=book-open></i>Folio</strong>
+<div><img src="/static/art.svg" alt=""><h1>Your college library</h1><p>Explore the catalog, check availability and find books that match your syllabus.</p></div></div>
+<form method=post class=login>
+<small>FOLIO &nbsp; / &nbsp; COLLEGE LIBRARY</small>
+<h1>{{ 'Student registration' if register else 'Welcome back' }}</h1>
+<p>{{ 'Create your account with your college details.' if register else 'Sign in to your library account.' }}</p>
+<input type=hidden name=csrf value="{{session.csrf}}">
+{% if register %}
+<label>Full name<input name=name autocomplete=name maxlength=70 required value="{{request.form.get('name','')}}"></label>
+<label>Department<input name=department maxlength=80 required value="{{request.form.get('department','')}}"></label>
+{% else %}
+<div class=roles>{% for r in ['student','faculty','admin'] %}
+<label><input type=radio name=role value="{{r}}" {{'checked' if request.form.get('role','student')==r}}><i data-lucide="{{['graduation-cap','presentation','shield-check'][loop.index0]}}"></i>{{r.title()}}</label>
+{% endfor %}</div>
+{% endif %}
+<label>College ID<input name=uid placeholder="Enter your college ID" autocomplete=username maxlength=40 required value="{{request.form.get('uid','')}}"></label>
+<label>Password<input type=password name=password placeholder="{{'At least 10 characters' if register else 'Enter your password'}}" autocomplete="{{'new-password' if register else 'current-password'}}" required maxlength=128 {{'minlength=10' if register}}></label>
+{% if error %}<p role=alert>{{error}}</p>{% endif %}
+<button class=primary>{{'Create account' if register else 'Sign in'}} <i data-lucide=arrow-right></i></button>
+<p>{{'Already registered?' if register else 'New student?'}} <a href="{{'/' if register else '/register'}}">{{'Sign in' if register else 'Create an account'}}</a></p>
+</form><script src="/static/icons.js"></script><script>lucide.createIcons()</script></body></html>

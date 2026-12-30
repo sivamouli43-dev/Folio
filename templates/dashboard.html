@@ -1,0 +1,13 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Folio · College Library</title>
+<link rel=stylesheet href="/static/style.css"><script src="/static/icons.js"></script>
+<aside><strong><i data-lucide=book-open></i>Folio</strong><small>{{user.role.upper()}} PORTAL</small><nav></nav><footer><button onclick="info()"><i data-lucide=circle-help></i>Library help</button></footer></aside>
+<main><header><label><i data-lucide=search></i><input id=q type=search placeholder="Search books, authors, or subjects…" aria-label="Search books"><kbd>/</kbd></label><button onclick="profile()"><b>{{user.name[0].upper()}}</b><span>{{user.name}}<em>{{user.role.title()}}</em></span><i data-lucide=chevron-down></i></button></header>
+<section id=content></section></main>
+<dialog><button class=close onclick="this.parentNode.close()" aria-label=Close>×</button><article></article></dialog>
+<script>const account={{user|tojson}},csrf={{session.csrf|tojson}}</script>
+{% if user.role=='admin' %}
+<template id="directory">
+{% for m in members %}<div class=member><div>{{m.name}}<em>{{m.id}}</em></div><div>{{m.role.title()}}<em>{{m.department}}</em></div></div>{% endfor %}
+</template>
+{% endif %}
+<script src="/static/app.js"></script></html>
