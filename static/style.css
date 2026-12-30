@@ -54,3 +54,11 @@ header button span{max-width:180px;overflow-wrap:anywhere}
 dialog{overflow-wrap:anywhere}
 @media(max-width:1120px){.entry{grid-template-columns:2fr 1fr 155px}.subject,.heading span:nth-child(2){display:none}}
 @media(max-width:740px){.entry{grid-template-columns:1fr auto;padding:14px;gap:10px}.entry .title{grid-column:1/-1}.entry .actions{gap:12px}.heading{display:none}.toolbar .actions{gap:8px}.toolbar button{padding:10px;font-size:13px}dialog{padding:30px 20px}nav button{font-size:10px}}
+.loanSummary{margin:24px 0;background:#edf5ef;border:1px solid #dae8de;padding:22px;border-radius:14px;overflow-wrap:anywhere}
+.loanSummary p{margin:6px 0 0}
+.tabs{margin:22px 0;gap:8px}
+.loanrow{padding:21px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #eee;overflow-wrap:anywhere}
+.loanrow>div{flex:1}
+.loanrow>div:first-child{font-weight:bold;flex:1.4}
+.edit select{display:block;width:100%;font:inherit;font-size:14px;background:white;border:1px solid #ccdad4;border-radius:9px;padding:12px;color:#182e29;margin-top:6px}
+@media(max-width:930px){nav button{white-space:nowrap;font-size:10px;letter-spacing:-.25px}.loanrow{display:grid}.tabs button{padding:10px 12px}.loanSummary{padding:15px}.loanSummary button{font-size:13px}.copylist .member{overflow-wrap:anywhere}}

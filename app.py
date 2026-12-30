@@ -1,3 +1,4 @@
+from datetime import date, timedelta
 import io, re, sqlite3
 from pathlib import Path
 import pymupdf
@@ -99,6 +100,21 @@ def create_user(role,uid,name,department,password):
         db.execute('INSERT INTO users VALUES(?,?,?,?,?)',
                    (uid,name,department,role,generate_password_hash(password)))
 
+
+with connect() as db:
+    # Demo administrator. Store only the password verifier.
+    db.execute("INSERT OR IGNORE INTO users VALUES(?,?,?,?,?)",
+               ('mprasad','M Prasad','CSE','admin','scrypt:32768:8:1$vPtRJzfiTLjuE7oH$053995cf4e8ebef8c231060dd3e047c4c00008aa9ddba1a98a230c401e1968e8a1d886bbcb15688da2746b90c82c7ad876e8e3f27d573736b26294dae2595916'))
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS loans(
+        id INTEGER PRIMARY KEY, isbn TEXT NOT NULL, number INTEGER NOT NULL,
+        title TEXT NOT NULL, borrower TEXT NOT NULL REFERENCES users(id),
+        issued TEXT NOT NULL, due TEXT NOT NULL, returned TEXT,
+        issued_by TEXT NOT NULL REFERENCES users(id), returned_by TEXT REFERENCES users(id));
+    CREATE UNIQUE INDEX IF NOT EXISTS one_open_loan ON loans(isbn,number) WHERE returned IS NULL;
+    CREATE INDEX IF NOT EXISTS by_member ON loans(borrower,returned);
+    """)
+
 @app.before_request
 def access():
     if request.endpoint=='static':
@@ -149,6 +165,7 @@ def register():
         return redirect('/')
     error=''
     if request.method=='POST':
+        role='faculty' if request.form.get('role')=='faculty' else 'student'
         uid,name,dept=[request.form[k].strip() for k in ('uid','name','department')]
         password=request.form['password']
         if not re.fullmatch(r'[A-Za-z0-9._/-]{3,40}',uid):
@@ -159,8 +176,8 @@ def register():
             try:
                 with connect() as db:
                     db.execute('INSERT INTO users VALUES(?,?,?,?,?)',
-                               (uid,name,dept,'student',generate_password_hash(password)))
-                return sign_in(uid,'student')
+                               (uid,name,dept,role,generate_password_hash(password)))
+                return sign_in(uid,role)
             except sqlite3.IntegrityError:
                 error='That college ID is already registered.'
     return render_template('auth.html',register=True,error=error)
@@ -274,6 +291,9 @@ def catalog():
                 return dict(message='Book added.')
             if not db.execute('SELECT 1 FROM books WHERE isbn=?',(isbn,)).fetchone():
                 raise ValueError('Book no longer exists.')
+            if action in ('edit','delete') and (action=='delete' or metadata(data)[0]!=isbn):
+                if db.execute('SELECT 1 FROM loans WHERE isbn=? AND returned IS NULL',(isbn,)).fetchone():
+                    raise ValueError('Return all loans before deleting a book or changing its ISBN.')
             if action=='edit':
                 db.execute('PRAGMA defer_foreign_keys=ON')
                 values=metadata(data)
@@ -288,15 +308,14 @@ def catalog():
                 if not 1<=count<=500:
                     raise ValueError('Add 1–500 copies at a time.')
                 db.executemany('INSERT INTO copies VALUES(?,?,1)',[(isbn,start+i+1) for i in range(count)])
-            elif action in ('remove','issue','return'):
-                if action=='remove':
-                    if db.execute('SELECT count(*) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]<=1:
-                        raise ValueError('Keep one copy or delete the book.')
-                    sql='DELETE FROM copies WHERE isbn=? AND number=? AND available=1'
-                else:
-                    sql='UPDATE copies SET available='+str(int(action=='return'))+' WHERE isbn=? AND number=?'
-                if not db.execute(sql,(isbn,data['number'])).rowcount:
+            elif action=='remove':
+                if db.execute('SELECT count(*) FROM copies WHERE isbn=?',(isbn,)).fetchone()[0]<=1:
+                    raise ValueError('Keep one copy or delete the book.')
+                if not db.execute('DELETE FROM copies WHERE isbn=? AND number=? AND available=1',(isbn,data['number'])).rowcount:
                     raise ValueError('Copy missing or still issued.')
+            elif action in ('issue','return'):
+                circulate(db,action,isbn,data)
+                return dict(message='Book issued.' if action=='issue' else 'Book returned.')
             else:
                 abort(400)
             return dict(message='Book deleted.' if action=='delete' else 'Changes saved.')
@@ -304,3 +323,48 @@ def catalog():
         return dict(error='That ISBN is already in the catalog.'),409
     except ValueError as e:
         return dict(error=str(e)),400
+
+def circulate(db,action,isbn,data):
+    today=date.today()
+    number=data.get('number','')
+    staff=g.user['id']
+    if action=='issue':
+        member=db.execute("SELECT id FROM users WHERE id=? AND role IN ('student','faculty')",
+                          (data.get('borrower','').strip(),)).fetchone()
+        if not member:
+            raise ValueError('Select a registered student or faculty member.')
+        try:
+            due=date.fromisoformat(data.get('due',''))
+        except ValueError:
+            raise ValueError('Select a valid due date.')
+        if due<today:
+            raise ValueError('Choose today or a future date.')
+        if not db.execute('UPDATE copies SET available=0 WHERE isbn=? AND number=? AND available=1',
+                          (isbn,number)).rowcount:
+            raise ValueError('This copy is no longer available.')
+        db.execute("""INSERT INTO loans(isbn,number,title,borrower,issued,due,issued_by)
+                      SELECT isbn,?,title,?,?,?,? FROM books WHERE isbn=?""",
+                   (number,member['id'],today.isoformat(),due.isoformat(),staff,isbn))
+    else:
+        loan=db.execute('SELECT id FROM loans WHERE isbn=? AND number=? AND returned IS NULL',
+                        (isbn,number)).fetchone()
+        if str(loan['id'] if loan else '')!=data.get('loan',''):
+            raise ValueError('Loan changed. Refresh and check the borrower.')
+        if not db.execute('UPDATE copies SET available=1 WHERE isbn=? AND number=? AND available=0',
+                          (isbn,number)).rowcount:
+            raise ValueError('This copy is already available.')
+        if loan:
+            db.execute('UPDATE loans SET returned=?,returned_by=? WHERE id=?',
+                       (today.isoformat(),staff,loan['id']))
+
+@app.get('/loans')
+def loans():
+    admin=g.user['role']=='admin'
+    today=date.today()
+    with connect() as db:
+        rows=db.execute("""SELECT l.id,l.isbn,l.title,l.number,l.borrower,l.issued,l.due,l.returned,u.name,u.role
+            FROM loans l JOIN users u ON u.id=l.borrower WHERE ? OR l.borrower=?
+            ORDER BY l.returned IS NOT NULL,l.returned DESC,l.due,l.id DESC""",(admin,g.user['id']))
+        records=[dict(r) for r in rows]
+        members=[dict(r) for r in db.execute("SELECT id,name,role FROM users WHERE role!='admin' ORDER BY name")] if admin else []
+    return dict(records=records,members=members,today=today.isoformat(),defaultDue=(today+timedelta(days=14)).isoformat())

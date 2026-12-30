@@ -14,6 +14,7 @@ class TestCatalog(unittest.TestCase):
         backend.db_path=Path(folder.name)/'test.sqlite'
         with backend.connect() as db:
             source.backup(db)
+            db.execute('DELETE FROM loans')
             db.execute('DELETE FROM users')
             db.execute("INSERT INTO users VALUES('ST101','Alex','Science','student','unused')")
         source.close()
@@ -70,6 +71,7 @@ class TestCatalog(unittest.TestCase):
         assert post('add').status_code==403
         with connect() as db:
             db.execute("UPDATE users SET role='admin'")
+            db.execute("INSERT INTO users VALUES('FC2','Lee','Math','faculty','unused')")
         sample=Path('static/books.csv').read_bytes()
         row=list(csv.reader(sample.decode().splitlines()))[1]
         data=dict(zip(headers,row))
@@ -80,9 +82,12 @@ class TestCatalog(unittest.TestCase):
         check('add',**data)
         check('edit',id=uid,**dict(data,title='Edited'))
         check('more',id=uid,count=2)
-        check('issue',id=uid,number=1)
+        check('issue',id=uid,number=1,borrower='FC2',due='2099-01-01')
+        assert post('issue',id=uid,number=1,borrower='FC2',due='2099-01-01').status_code==400
+        assert post('delete',id=uid).status_code==400
+        loan=c.get('/loans').json['records'][0]['id']
         assert post('remove',id=uid,number=1).status_code==400
-        check('return',id=uid,number=1)
+        check('return',id=uid,number=1,loan=loan)
         check('remove',id=uid,number=1)
         assert len(c.get('/admin/catalog?id='+uid).json)==4
         check('delete',id=uid)

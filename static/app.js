@@ -6,12 +6,15 @@ const icons=['layout-dashboard','library-big','file-text','bookmark','history']
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const dialog=document.querySelector('dialog')
 let books=[],page=0,results=[],saved=JSON.parse(localStorage[key+'saved']||'[]'),recent=JSON.parse(localStorage[key+'recent']||'[]')
+let ledger={records:[],members:[]},filterLoans='Issued'
+pages.push(admin?'Circulation':'My loans')
+icons.push('book-open-check')
 if(faculty)pages[3]='Reading list'
 if(admin){pages[1]='Manage books';pages[2]='Members';icons[2]='users'}
 document.querySelector('nav').innerHTML=pages.map((p,i)=>`<button onclick="go(${i})">${icon(icons[i])}${p}</button>`).join('')
 function go(i){
  if(i===2&&!admin&&!results.length)return upload()
- offset=0;page=i;q.value='';render();scrollTo(0,0)
+ notice='';offset=0;page=i;q.value='';render();scrollTo(0,0)
 }
 function toggle(id){
  saved=saved.includes(id)?saved.filter(x=>x!==id):[...saved,id]
@@ -47,6 +50,11 @@ function render(){
  if(page===2&&!admin)html+=`<p>Ranked by the number of matching catalog topics in each unit.</p><button class=primary onclick="upload()">New syllabus</button>`+results.map(r=>'<div class=row><h2>'+r.unit+'</h2></div>'+grid(r.books)).join('')
  if(page===3)html+='<p>Bookmarks saved on this device.</p>'+(saved.length?grid(books.filter(b=>saved.includes(b.isbn))):'<button class=primary onclick="go(1)">Browse books</button>')
  if(page===0||page===4)html+='<div class=row><h2>Recent searches</h2></div>'+(recent.length?recent.map((x,i)=>`<button class=history onclick="searchAgain(${i})">${icon('history')}<span></span></button>`).join(''):'<p>Your searches will appear here.</p>')
+ if(page===5)html=loanView()
+ if(page===0){
+ const marker=admin?'<div class=row><h2>Recent registrations':'<div class=row><h2>'
+ html=html.replace(marker,loanSummary()+marker)
+ }
  content.innerHTML=html
  document.querySelectorAll('.history span').forEach((s,i)=>s.textContent=recent[i])
  lucide.createIcons()
@@ -77,7 +85,7 @@ function upload(){
  finally{form.querySelector('button').disabled=false}
  }
 }
-fetch('/books').then(r=>r.json()).then(data=>{books=data;render()}).catch(()=>content.textContent='Catalog unavailable. Reload to try again.')
+refreshLibrary().then(render).catch(()=>content.textContent='Catalog unavailable. Reload to try again.')
 
 window.onpageshow=e=>{if(e.persisted)location.reload()}
 
@@ -124,13 +132,15 @@ async function copies(id){
  if(!res.ok||res.redirected)return location.reload()
  const rows=await res.json()
  formBox('Manage copies',`<p>${safe(b.title)} · ${b.free} available</p>
- <div class=copylist>${rows.map(c=>`<div class=member>Copy #${c.number}<span>${c.available?'Available':'Issued'}</span>
+ <div class=copylist>${rows.map(c=>`<div class=member>Copy #${c.number}<span>${c.available?'Available':currentLoan(id,c.number)?'Issued':'Unassigned'}</span>
  <button type=button onclick="copyAction('${c.available?'issue':'return'}','${id}',${c.number})">${c.available?'Issue':'Return'}</button>
  ${c.available&&rows.length>1?`<button type=button class=danger aria-label="Remove copy ${c.number}" onclick="copyAction('remove','${id}',${c.number})">Remove</button>`:'<span></span>'}</div>`).join('')}</div>
  <label>New available copies<input type=number min=1 max=500 required name=count value=1></label>`,'more',id,'Add copies')
  dialog.querySelector('.edit button[onclick="dialog.close()"]').textContent='Done'
 }
 function copyAction(action,id,n){
+ if(action==='issue')return issue(id,n)
+ if(action==='return')return acceptReturn(id,n)
  if(action==='remove'&&!confirm('Remove copy #'+n+'?'))return
  const body=new FormData();body.set('number',n);changeBook(action,id,body)
 }
@@ -139,16 +149,78 @@ async function changeBook(action,id,body){
  const form=dialog.querySelector('form')
  form.querySelectorAll('button').forEach(x=>x.disabled=true)
  try{
+ if(action==='issue')body.set('id',body.get('titleId'))
  const res=await fetch('/admin/catalog',{method:'POST',body})
  if(res.redirected)return location.reload()
  if(res.status===413)throw Error('Choose a file under 6 MB.')
  const data=await res.json()
  if(!res.ok)throw Error(data.error)
- books=await (await fetch('/books')).json()
+ await refreshLibrary()
+ if(action==='issue')filterLoans='Issued'
  notice=data.message
  render()
- if(['more','remove','issue','return'].includes(action))await copies(id)
+ if(['more','remove'].includes(action))await copies(id)
  else dialog.close()
  }catch(e){form.querySelector('[role=alert]').textContent=e.message}
  finally{form.querySelectorAll('button').forEach(x=>x.disabled=false)}
 }
+
+async function refreshLibrary(){
+ const [titles,loans]=await Promise.all(['/books','/loans'].map(async url=>{
+   const r=await fetch(url)
+   if(r.redirected||r.status===401)location.replace('/')
+   if(!r.ok)throw Error('Unable to refresh library.')
+   return r.json()
+ }))
+ books=titles;ledger=loans
+}
+const currentLoan=(id,n)=>ledger.records.find(l=>!l.returned&&l.isbn===id&&l.number===n)
+const late=l=>!l.returned&&l.due<ledger.today
+const formatDay=d=>new Date(d+'T12:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})
+function showLoans(tab){filterLoans=tab;go(5)}
+function loanSummary(){
+ const active=ledger.records.filter(l=>!l.returned)
+ const overdue=active.filter(late).length
+ return `<div class="loanSummary toolbar"><div><h2>${admin?'Circulation':'Issued books'}</h2>
+ <p>${active.length} active · <span class="${overdue?'danger':''}">${overdue} overdue</span>${active.length&&!admin?' · '+safe(active[0].title)+' due '+formatDay(active[0].due):''}</p></div>
+ <div class=actions><button onclick="showLoans('History')">Borrowing history</button>
+ ${admin?'<button class=primary onclick="issue()">Issue book</button>':'<button class=outline onclick="showLoans(\'Issued\')">View loans</button>'}</div></div>`
+}
+function loanView(){
+ const records=ledger.records.filter(l=>filterLoans==='History'?l.returned:filterLoans==='Overdue'?late(l):!l.returned)
+ const unassigned=books.reduce((n,b)=>n+b.total-b.free,0)-ledger.records.filter(l=>!l.returned).length
+ return `<div class=toolbar><h1>${admin?'Circulation':'My loans'}</h1>${admin?'<button class=primary onclick="issue()">+ Issue book</button>':''}</div>
+ <p>${safe(notice)||'Active loans are sorted by due date.'}</p>
+ <div class="actions tabs">${['Issued','Overdue','History'].map(t=>`<button class="${t===filterLoans?'primary':'outline'}" onclick="showLoans('${t}')">${t}</button>`).join('')}</div>
+ <div class=inventory>${records.map(l=>`<div class=loanrow>
+ <div>${safe(l.title)}<em>Copy #${l.number} · ${l.isbn}</em></div>
+ ${admin?`<div>${safe(l.name)}<em>${l.role} · ${safe(l.borrower)}</em></div>`:''}
+ <div class="${late(l)?'danger':''}">${late(l)?'Overdue · ':''}Due ${formatDay(l.due)}<em>Issued ${formatDay(l.issued)}</em></div>
+ ${l.returned?'Returned '+formatDay(l.returned):admin?`<button class=outline onclick="acceptReturn('${l.isbn}',${l.number})">Return</button>`:''}</div>`).join('')||'<div class=loanrow>'+({Issued:'No active loans.',Overdue:'No overdue books.',History:'No returned books yet.'})[filterLoans]+'</div>'}</div>
+ ${admin&&unassigned?'<p>'+unassigned+' copies have no borrower on record. Use Manage books → Copies to return them.</p>':''}`
+}
+async function issue(id='',number=0){
+ await refreshLibrary()
+ const choices=books.filter(b=>b.free)
+ if(!choices.length||!ledger.members.length)return modal('<p>A registered borrower and an available copy are required.</p>')
+ formBox('Issue book',`<label>Book<select name=titleId required onchange="loadCopies()">${choices.map(b=>`<option value="${b.isbn}" ${id===b.isbn?'selected':''}>${safe(b.title)} · ${b.isbn}</option>`).join('')}</select></label>
+ <label>Available copy<select name=number required></select></label>
+ <label>Borrower<select name=borrower required><option value="">Select student or faculty</option>${ledger.members.map((m,i)=>`<option value="${safe(m.id)}">${safe(m.name)} · ${safe(m.id)} (${m.role})</option>`).join('')}</select></label>
+ <label>Due date<input type=date name=due required min="${ledger.today}" value="${ledger.defaultDue}"></label>`,'issue',id,'Issue book')
+ await loadCopies(number)
+}
+async function loadCopies(number=0){
+ const select=dialog.querySelector('[name=number]')
+ const book=dialog.querySelector('[name=titleId]')
+ const id=book.value
+ select.innerHTML='<option value="">Loading…</option>'
+ const copies=await (await fetch('/admin/catalog?id='+id)).json()
+ if(book.value!==id)return
+ select.innerHTML=copies.filter(c=>c.available).map(c=>`<option value="${c.number}" ${number===c.number?'selected':''}>Copy #${c.number}</option>`).join('')||'<option value="">No available copies</option>'
+}
+function acceptReturn(id,n){
+ const l=currentLoan(id,n)
+ formBox('Return book',`<p>${safe(bookBy(id).title)} · Copy #${n}</p><p>${l?safe(l.name)+' · '+safe(l.borrower)+'<br>Due '+formatDay(l.due):'No borrower recorded. This will make the copy available.'}</p>
+ <input type=hidden name=number value="${n}"><input type=hidden name=loan value="${l?.id||''}">`,'return',id,'Confirm return')
+}
+window.addEventListener('focus',()=>{if(!dialog.open)refreshLibrary().then(render)})
