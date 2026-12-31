@@ -1,4 +1,8 @@
-# Folio student website
+# Folio college library
+
+[Deploy on Render](DEPLOY.md) with the included Blueprint. The persistent SQLite setup requires a paid Render service and disk.
+
+## Local setup
 
 Run from the extracted project folder with Python 3.12.
 
@@ -11,7 +15,7 @@ python3 -m venv .venv
 
 Open http://localhost:3000. On Windows use .venv\Scripts\python.exe and .venv\Scripts\pip.exe and run Flask with python -m flask using the virtual environment.
 
-app.py creates catalog.sqlite on first import with 5,000 titles. Seven example titles have illustrative copy statuses. The Flask API sums available copies per ISBN. static/index.html, style.css and app.js provide the responsive dashboard. Covers come from Open Library by ISBN. Icons use Lucide. art.svg is the dashboard illustration.
+app.py creates catalog.sqlite on first import with 5,000 titles. Seven example titles have illustrative copy statuses. The Flask API sums available copies per ISBN. templates/dashboard.html, style.css and app.js provide the responsive dashboard. Covers come from Open Library by ISBN. Icons use Lucide. art.svg is the dashboard illustration.
 
 Try pasting these lines or upload a text-based syllabus. File input takes precedence.
 
@@ -20,7 +24,7 @@ Try pasting these lines or upload a text-based syllabus. File input takes preced
 
 The matcher uses local MiniLM embeddings, topic phrases and selected chapter references. Results stay in memory until refresh. Searches and bookmarks persist in browser storage. Use sample documents only. The preview uses self-reported student and faculty IDs. College verification, login throttling, isolated document processing, OCR, institutional identity integration remain future work.
 
-The separate application can reuse the backend after authentication is added.
+
 
 ## Accounts
 
@@ -28,7 +32,7 @@ Students and faculty can register at /register. Provision additional accounts fr
 
 ```sh
 .venv/bin/flask create-user faculty FC101 "Maya Rao" "Computer Science"
-.venv/bin/flask create-user admin AD101 "Sam Patel" "Library"
+.venv/bin/flask create-user admin mprasad "M Prasad" "CSE"
 ```
 
 Select the matching role at login. Click the profile icon to sign out. Sessions expire after eight hours or when the single-server preview restarts. Saved titles and search history are grouped by ID in browser storage and accessible to anyone with access to that browser's storage. Use sample data.
@@ -45,7 +49,7 @@ Admin → Circulation → Issue book assigns a copy to a registered student or f
 
 Pre-existing or imported issued copies without borrowers are unassigned. Return them through Manage books → Copies. They are excluded from overdue counts.
 
-This preview seeds the requested mprasad administrator with a password hash. Remove the demo seed and rotate the account password before deployment. Faculty applications require admin review. Administrators should verify affiliation before approval.
+New local databases have no built-in password. Create your local admin with the command above. Render uses the password you set during deployment for mprasad. Faculty applications require admin review. Administrators should verify affiliation before approval.
 
 ## Syllabus recommendations
 

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: folio-library
+    runtime: python
+    plan: standard
+    branch: main
+    numInstances: 1
+    buildCommand: python -m pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 2 --timeout 180 --no-control-socket --access-logfile -
+    healthCheckPath: /healthz
+    disk:
+      name: folio-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.12"
+      - key: FOLIO_PRODUCTION
+        value: "1"
+      - key: FOLIO_DATA_DIR
+        value: /var/data
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FOLIO_ADMIN_PASSWORD
+        sync: false
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"

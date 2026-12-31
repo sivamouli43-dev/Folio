@@ -1,6 +1,6 @@
 from collection_data import install,details
 from datetime import date, timedelta
-import io, re, sqlite3
+import io, os, re, sqlite3, secrets
 from pathlib import Path
 import pymupdf
 from docx import Document
@@ -16,7 +16,18 @@ seed = [
 ('9780134610993','Artificial Intelligence: A Modern Approach','Stuart Russell & Peter Norvig','Pearson','4th','Artificial Intelligence','Artificial Intelligence, Search, Machine Learning, Robotics, Neural Networks',3,0),
 ('9780387310732','Pattern Recognition and Machine Learning','Christopher Bishop','Springer','1st','Machine Learning','Machine Learning, Classification, Regression, Neural Networks, Probability',4,1),
 ('9780131103627','The C Programming Language','Brian Kernighan & Dennis Ritchie','Prentice Hall','2nd','Programming','C Programming, Pointers, Arrays, Data Structures',3,2)]
-db_path=Path(__file__).with_name('catalog.sqlite')
+production = os.getenv("FOLIO_PRODUCTION") == "1" or os.getenv("RENDER") == "true"
+secret = os.getenv("SECRET_KEY")
+admin_password = os.getenv("FOLIO_ADMIN_PASSWORD")
+data_dir = os.getenv("FOLIO_DATA_DIR")
+if production:
+    if not secret or len(secret) < 32:
+        raise RuntimeError("Set SECRET_KEY to at least 32 random characters.")
+    if not admin_password or len(admin_password.strip()) < 12:
+        raise RuntimeError("Set FOLIO_ADMIN_PASSWORD to a strong password of at least 12 characters.")
+    if not data_dir or not Path(data_dir).is_absolute() or not Path(data_dir).is_dir():
+        raise RuntimeError("Set FOLIO_DATA_DIR to the mounted persistent disk directory.")
+db_path = (Path(data_dir) if data_dir else Path(__file__).parent) / "catalog.sqlite"
 def connect():
     db=sqlite3.connect(db_path)
     db.row_factory=sqlite3.Row
@@ -78,12 +89,11 @@ def match():
         return str(exc),400
 
 from semantic import recommend
-import secrets
 import click
 from flask import flash, session, g, render_template, redirect, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
-app.config.update(SECRET_KEY=secrets.token_hex(32), SESSION_COOKIE_SAMESITE='Lax',
+app.config.update(SECRET_KEY=secret or secrets.token_hex(32), SESSION_COOKIE_SECURE=production, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_NAME='folio_session',
                   PERMANENT_SESSION_LIFETIME=28800)
 with connect() as db:
@@ -106,9 +116,6 @@ def create_user(role,uid,name,department,password):
 
 
 with connect() as db:
-    # Demo administrator. Store only the password verifier.
-    db.execute("INSERT OR IGNORE INTO users VALUES(?,?,?,?,?)",
-               ('mprasad','M Prasad','CSE','admin','scrypt:32768:8:1$vPtRJzfiTLjuE7oH$053995cf4e8ebef8c231060dd3e047c4c00008aa9ddba1a98a230c401e1968e8a1d886bbcb15688da2746b90c82c7ad876e8e3f27d573736b26294dae2595916'))
     db.executescript("""
     CREATE TABLE IF NOT EXISTS loans(
         id INTEGER PRIMARY KEY, isbn TEXT NOT NULL, number INTEGER NOT NULL,
@@ -130,9 +137,33 @@ with connect() as db:
     db.execute('''CREATE TABLE IF NOT EXISTS past_loans(
         isbn TEXT, title TEXT,number INTEGER, issued TEXT,due TEXT,returned TEXT,role TEXT)''')
 
+    if admin_password:
+        admin=db.execute("SELECT role,password_hash FROM users WHERE id='mprasad'").fetchone()
+        if not admin:
+            db.execute("INSERT INTO users VALUES(?,?,?,?,?)",
+                       ("mprasad","M Prasad","CSE","admin",generate_password_hash(admin_password)))
+        elif admin["role"] != "admin":
+            raise RuntimeError("The administrator ID is already assigned to a non-admin account.")
+        elif not check_password_hash(admin["password_hash"],admin_password):
+            db.execute("UPDATE users SET password_hash=? WHERE id='mprasad'",
+                       (generate_password_hash(admin_password),))
+            db.execute("""INSERT INTO access_state(id,version) VALUES('mprasad',1)
+                          ON CONFLICT(id) DO UPDATE SET version=version+1""")
+
+
+@app.get('/healthz')
+def health():
+    try:
+        with connect() as db:
+            db.execute("SELECT 1 FROM books LIMIT 1").fetchone()
+    except sqlite3.Error:
+        return {"status":"unavailable"},503
+    return {"status":"ok"}
+
+
 @app.before_request
 def access():
-    if request.endpoint=='static':
+    if request.endpoint in ('static','health'):
         return
     session.setdefault('csrf',secrets.token_urlsafe())
     if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
@@ -154,6 +185,9 @@ def private(response):
     if request.endpoint!='static':
         response.headers['Cache-Control']='no-store'
     response.headers['X-Content-Type-Options']='nosniff'
+    if production:
+        response.headers['X-Frame-Options']='DENY'
+        response.headers['Referrer-Policy']='same-origin'
     return response
 
 def sign_in(uid,role,version=None):
