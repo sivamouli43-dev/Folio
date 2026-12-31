@@ -305,7 +305,7 @@ function drawRequests(){
 }
 if(admin){
  updateRequests()
- setInterval(updateRequests,15000)
+ setInterval(() => { if (!document.hidden) updateRequests() },60000)
  window.addEventListener('focus',updateRequests)
 }
 function matchesFilters(b){

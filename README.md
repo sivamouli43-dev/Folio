@@ -1,5 +1,7 @@
 # Folio college library
 
+[Deploy free on Hugging Face Spaces with Neon PostgreSQL](SPACES.md) using the Windows upload helper.
+
 [Deploy on Render](DEPLOY.md) with the included Blueprint. The persistent SQLite setup requires a paid Render service and disk.
 
 ## Local setup
@@ -65,7 +67,7 @@ collection_data.py loads the new titles once. A one-time migration adds three av
 
 ## Faculty approvals and filters
 
-Students register immediately. Faculty requests are stored separately with a password hash. Admin dashboard and Members show pending requests, refreshed every 15 seconds while visible. Approval creates the account and removes the request in one transaction. Declining removes the request and allows reapplication. Existing accounts are unchanged.
+Students register immediately. Faculty requests are stored separately with a password hash. Admin dashboard and Members show pending requests, refreshed every 60 seconds while visible. Approval creates the account and removes the request in one transaction. Declining removes the request and allows reapplication. Existing accounts are unchanged.
 
 Browse books and Manage books combine keyword search with partial subject and author matches, category and availability. Categories use Library of Congress classification prefixes for the expanded catalog, Computer science for the seven starter titles and the subject for additional manual entries. An available title has at least one available copy. The initial 15,007 copies are demonstration inventory only.
 
@@ -74,3 +76,7 @@ Browse books and Manage books combine keyword search with partial subject and au
 Admins can open Members to search student and faculty records, filter by role and status, view borrowing totals, edit names and departments, and block or unblock accounts. IDs and roles stay fixed. Blocking invalidates prior sessions on their next request and prevents new loans. Return outstanding loans before deleting an account. Deleted borrowers' past loans remain in aggregate reports without their ID or name. A reused ID gets a separate browser storage namespace. Browser-local history and bookmarks are not remotely erased.
 
 Reports summarizes titles by category, inventory, membership, and six calendar months of recorded issues and returns. The snapshot uses server dates. PDF and Excel downloads are generated from the same statistics. The 15 unassigned starter copies are included in inventory totals and excluded from monthly activity.
+
+## PostgreSQL regression tests
+
+On Linux with Python 3.12, install `requirements-space.txt`. Run `python check_postgres.py` with a disposable local PostgreSQL server listening on 127.0.0.1, port 55432 (override with `PGPORT`). Set `PGPASSWORD` for the local postgres role, which must be able to create databases. Tests create and remove randomly named databases and exercise the WebSocket bridge using a local endpoint. This test never needs Neon credentials.

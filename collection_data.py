@@ -7,8 +7,8 @@ records=json.loads((root/'catalog.json').read_text(encoding='utf-8'))
 sources={x[0]:x for x in records}
 
 def install(db):
-    if db.execute('INSERT OR IGNORE INTO initialized VALUES(2)').rowcount:
-        db.executemany('INSERT OR IGNORE INTO books VALUES(?,?,?,?,?,?,?)',
+    if db.execute('INSERT INTO initialized VALUES(2) ON CONFLICT DO NOTHING').rowcount:
+        db.executemany('INSERT INTO books VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',
             [(isbn,title,author,publisher,year,topics[0],', '.join(topics))
              for isbn,title,author,publisher,year,topics,_,_,_ in records])
 

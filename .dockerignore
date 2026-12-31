@@ -1,0 +1,14 @@
+**
+!requirements*.txt
+!app.py
+!collection_data.py
+!chapters.py
+!reports.py
+!semantic.py
+!postgres.py
+!postgres.sql
+!catalog.json
+!catalog-index.npz
+!static/
+!templates/
+!model/

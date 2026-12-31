@@ -16,7 +16,11 @@ seed = [
 ('9780134610993','Artificial Intelligence: A Modern Approach','Stuart Russell & Peter Norvig','Pearson','4th','Artificial Intelligence','Artificial Intelligence, Search, Machine Learning, Robotics, Neural Networks',3,0),
 ('9780387310732','Pattern Recognition and Machine Learning','Christopher Bishop','Springer','1st','Machine Learning','Machine Learning, Classification, Regression, Neural Networks, Probability',4,1),
 ('9780131103627','The C Programming Language','Brian Kernighan & Dennis Ritchie','Prentice Hall','2nd','Programming','C Programming, Pointers, Arrays, Data Structures',3,2)]
-production = os.getenv("FOLIO_PRODUCTION") == "1" or os.getenv("RENDER") == "true"
+space = os.getenv("FOLIO_NEON") == "1"
+database_url = os.getenv("DATABASE_URL") if space else None
+if space and not database_url:
+    raise RuntimeError("Add DATABASE_URL as a Space secret.")
+production = space or os.getenv("FOLIO_PRODUCTION") == "1" or os.getenv("RENDER") == "true"
 secret = os.getenv("SECRET_KEY")
 admin_password = os.getenv("FOLIO_ADMIN_PASSWORD")
 data_dir = os.getenv("FOLIO_DATA_DIR")
@@ -25,42 +29,80 @@ if production:
         raise RuntimeError("Set SECRET_KEY to at least 32 random characters.")
     if not admin_password or len(admin_password.strip()) < 12:
         raise RuntimeError("Set FOLIO_ADMIN_PASSWORD to a strong password of at least 12 characters.")
-    if not data_dir or not Path(data_dir).is_absolute() or not Path(data_dir).is_dir():
+    if not database_url and (not data_dir or not Path(data_dir).is_absolute() or not Path(data_dir).is_dir()):
         raise RuntimeError("Set FOLIO_DATA_DIR to the mounted persistent disk directory.")
 db_path = (Path(data_dir) if data_dir else Path(__file__).parent) / "catalog.sqlite"
 def connect():
+    if database_url:
+        from postgres import connection
+        return connection(database_url, space)
     db=sqlite3.connect(db_path)
     db.row_factory=sqlite3.Row
     db.execute('PRAGMA foreign_keys=ON')
     return db
 
-with connect() as db:
+def sqlite_schema(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS books(isbn TEXT PRIMARY KEY,title TEXT,author TEXT,publisher TEXT,edition TEXT,subject TEXT,topics TEXT);
     CREATE TABLE IF NOT EXISTS copies(isbn TEXT REFERENCES books,number INTEGER,available INTEGER CHECK(available IN (0,1)),PRIMARY KEY(isbn,number));
     """)
     db.execute("CREATE TABLE IF NOT EXISTS initialized (id INTEGER PRIMARY KEY)")
-    first=db.execute("INSERT OR IGNORE INTO initialized VALUES(1)").rowcount
-    for *book,total,free in (seed if first else []):
-        if db.execute('INSERT OR IGNORE INTO books VALUES(?,?,?,?,?,?,?)',book).rowcount:
-            db.executemany('INSERT INTO copies VALUES(?,?,?)',[(book[0],i+1,int(i<free)) for i in range(total)])
-
-
-    install(db)
-    if db.execute("INSERT OR IGNORE INTO initialized VALUES(3)").rowcount:
-        db.execute("""INSERT INTO copies(isbn,number,available)
-                      SELECT b.isbn,n.number,1 FROM books b
-                      CROSS JOIN (SELECT 1 number UNION ALL SELECT 2 UNION ALL SELECT 3) n
-                      WHERE NOT EXISTS(SELECT 1 FROM copies c WHERE c.isbn=b.isbn)""")
     db.execute("""CREATE TABLE IF NOT EXISTS faculty_requests(
         request_id INTEGER PRIMARY KEY AUTOINCREMENT,
         id TEXT UNIQUE COLLATE NOCASE NOT NULL,name TEXT NOT NULL,department TEXT NOT NULL,
         password_hash TEXT NOT NULL, submitted TEXT DEFAULT CURRENT_TIMESTAMP)""")
 
+    db.execute("""CREATE TABLE IF NOT EXISTS users(
+        id TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, department TEXT NOT NULL,
+        role TEXT CHECK(role IN ('student','faculty','admin')), password_hash TEXT NOT NULL)""")
+
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS loans(
+        id INTEGER PRIMARY KEY, isbn TEXT NOT NULL, number INTEGER NOT NULL,
+        title TEXT NOT NULL, borrower TEXT NOT NULL REFERENCES users(id),
+        issued TEXT NOT NULL, due TEXT NOT NULL, returned TEXT,
+        issued_by TEXT NOT NULL REFERENCES users(id), returned_by TEXT REFERENCES users(id));
+    CREATE UNIQUE INDEX IF NOT EXISTS one_open_loan ON loans(isbn,number) WHERE returned IS NULL;
+    CREATE INDEX IF NOT EXISTS by_member ON loans(borrower,returned);
+    """)
+
+    db.execute('''CREATE TABLE IF NOT EXISTS access_state(
+        id TEXT PRIMARY KEY COLLATE NOCASE, blocked INTEGER DEFAULT 0, version INTEGER DEFAULT 0)''')
+    db.execute('''CREATE VIEW IF NOT EXISTS enabled_users AS
+        SELECT u.*,coalesce(s.version,0) version FROM users u LEFT JOIN access_state s ON s.id=u.id
+        WHERE coalesce(s.blocked,0)=0 ''')
+
+    db.execute('''CREATE TABLE IF NOT EXISTS storage_keys(
+        id TEXT PRIMARY KEY COLLATE NOCASE, generation TEXT NOT NULL)''')
+    db.execute('''CREATE TABLE IF NOT EXISTS past_loans(
+        isbn TEXT, title TEXT,number INTEGER, issued TEXT,due TEXT,returned TEXT,role TEXT)''')
+
+
+def initialize():
+    with connect() as db:
+        if database_url:
+            db.executescript(Path(__file__).with_name("postgres.sql").read_text(encoding="utf-8"))
+        else:
+            sqlite_schema(db)
+        first=db.execute("INSERT INTO initialized VALUES(1) ON CONFLICT DO NOTHING").rowcount
+        for *book,total,free in (seed if first else []):
+            if db.execute('INSERT INTO books VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',book).rowcount:
+                db.executemany('INSERT INTO copies VALUES(?,?,?)',[(book[0],i+1,int(i<free)) for i in range(total)])
+
+        install(db)
+        if db.execute("INSERT INTO initialized VALUES(3) ON CONFLICT DO NOTHING").rowcount:
+            db.execute("""INSERT INTO copies(isbn,number,available)
+                          SELECT b.isbn,n.number,1 FROM books b
+                          CROSS JOIN (SELECT 1 number UNION ALL SELECT 2 UNION ALL SELECT 3) n
+                          WHERE NOT EXISTS(SELECT 1 FROM copies c WHERE c.isbn=b.isbn)""")
+
+
+initialize()
+
 @app.get('/books')
 def books():
     with connect() as db:
-        return [details(dict(b)) for b in db.execute('SELECT b.*, count(number) total,coalesce(sum(available),0) free FROM books b LEFT JOIN copies USING(isbn) GROUP BY b.rowid ORDER BY b.rowid')]
+        return [details(dict(b)) for b in db.execute('SELECT b.*, count(number) total,coalesce(sum(available),0) free FROM books b LEFT JOIN copies USING(isbn) GROUP BY b.isbn ORDER BY b.rowid')]
 
 @app.post('/match')
 def match():
@@ -96,11 +138,6 @@ from werkzeug.security import generate_password_hash, check_password_hash
 app.config.update(SECRET_KEY=secret or secrets.token_hex(32), SESSION_COOKIE_SECURE=production, SESSION_COOKIE_SAMESITE='Lax',
                   SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_NAME='folio_session',
                   PERMANENT_SESSION_LIFETIME=28800)
-with connect() as db:
-    db.execute("""CREATE TABLE IF NOT EXISTS users(
-        id TEXT PRIMARY KEY COLLATE NOCASE, name TEXT NOT NULL, department TEXT NOT NULL,
-        role TEXT CHECK(role IN ('student','faculty','admin')), password_hash TEXT NOT NULL)""")
-
 @app.cli.command('create-user')
 @click.argument('role', type=click.Choice(['student','faculty','admin']))
 @click.argument('uid')
@@ -115,29 +152,8 @@ def create_user(role,uid,name,department,password):
                    (uid,name,department,role,generate_password_hash(password)))
 
 
-with connect() as db:
-    db.executescript("""
-    CREATE TABLE IF NOT EXISTS loans(
-        id INTEGER PRIMARY KEY, isbn TEXT NOT NULL, number INTEGER NOT NULL,
-        title TEXT NOT NULL, borrower TEXT NOT NULL REFERENCES users(id),
-        issued TEXT NOT NULL, due TEXT NOT NULL, returned TEXT,
-        issued_by TEXT NOT NULL REFERENCES users(id), returned_by TEXT REFERENCES users(id));
-    CREATE UNIQUE INDEX IF NOT EXISTS one_open_loan ON loans(isbn,number) WHERE returned IS NULL;
-    CREATE INDEX IF NOT EXISTS by_member ON loans(borrower,returned);
-    """)
-
-    db.execute('''CREATE TABLE IF NOT EXISTS access_state(
-        id TEXT PRIMARY KEY COLLATE NOCASE, blocked INTEGER DEFAULT 0, version INTEGER DEFAULT 0)''')
-    db.execute('''CREATE VIEW IF NOT EXISTS enabled_users AS
-        SELECT u.*,coalesce(s.version,0) version FROM users u LEFT JOIN access_state s ON s.id=u.id
-        WHERE coalesce(s.blocked,0)=0 ''')
-
-    db.execute('''CREATE TABLE IF NOT EXISTS storage_keys(
-        id TEXT PRIMARY KEY COLLATE NOCASE, generation TEXT NOT NULL)''')
-    db.execute('''CREATE TABLE IF NOT EXISTS past_loans(
-        isbn TEXT, title TEXT,number INTEGER, issued TEXT,due TEXT,returned TEXT,role TEXT)''')
-
-    if admin_password:
+if admin_password:
+    with connect() as db:
         admin=db.execute("SELECT role,password_hash FROM users WHERE id='mprasad'").fetchone()
         if not admin:
             db.execute("INSERT INTO users VALUES(?,?,?,?,?)",
@@ -148,7 +164,7 @@ with connect() as db:
             db.execute("UPDATE users SET password_hash=? WHERE id='mprasad'",
                        (generate_password_hash(admin_password),))
             db.execute("""INSERT INTO access_state(id,version) VALUES('mprasad',1)
-                          ON CONFLICT(id) DO UPDATE SET version=version+1""")
+                          ON CONFLICT(id) DO UPDATE SET version=access_state.version+1""")
 
 
 @app.get('/healthz')
@@ -168,8 +184,10 @@ def access():
     session.setdefault('csrf',secrets.token_urlsafe())
     if request.method=='POST' and request.form.get('csrf')!=session['csrf']:
         abort(400,'Session expired. Refresh the page and try again.')
-    with connect() as db:
-        g.user=db.execute('SELECT id,name,role,department,(SELECT generation FROM storage_keys WHERE id=enabled_users.id) generation FROM enabled_users WHERE id=? AND version=?',
+    g.user=None
+    if session.get('uid'):
+        with connect() as db:
+            g.user=db.execute('SELECT id,name,role,department,(SELECT generation FROM storage_keys WHERE id=enabled_users.id) generation FROM enabled_users WHERE id=? AND version=?',
                           (session.get('uid'),session.get('version',0))).fetchone()
     if request.path.startswith('/admin/') and (not g.user or g.user['role']!='admin'):
         abort(403)
@@ -327,9 +345,9 @@ def add_title(db,data):
             raise ValueError
     except (KeyError,ValueError):
         raise ValueError('Use 1–500 copies and an available count between zero and the total.')
-    if not db.execute('INSERT OR IGNORE INTO books VALUES(?,?,?,?,?,?,?)',values).rowcount:
+    if not db.execute('INSERT INTO books VALUES(?,?,?,?,?,?,?) ON CONFLICT DO NOTHING',values).rowcount:
         raise ValueError('Duplicate ISBN '+values[0])
-    db.executemany('INSERT INTO copies VALUES(?,?,?)',[(values[0],i,i<=free) for i in range(1,count+1)])
+    db.executemany('INSERT INTO copies VALUES(?,?,?)',[(values[0],i,int(i<=free)) for i in range(1,count+1)])
     return count
 
 @app.route('/admin/catalog',methods=['GET','POST'])
@@ -366,7 +384,7 @@ def catalog():
                 if db.execute('SELECT 1 FROM loans WHERE isbn=? AND returned IS NULL',(isbn,)).fetchone():
                     raise ValueError('Return all loans before deleting a book or changing its ISBN.')
             if action=='edit':
-                db.execute('PRAGMA defer_foreign_keys=ON')
+                db.execute('SET CONSTRAINTS ALL DEFERRED' if database_url else 'PRAGMA defer_foreign_keys=ON')
                 values=metadata(data)
                 db.execute('UPDATE books SET isbn=?,title=?,author=?,publisher=?,edition=?,subject=?,topics=? WHERE isbn=?',(*values,isbn))
                 db.execute('UPDATE copies SET isbn=? WHERE isbn=?',(values[0],isbn))
@@ -484,7 +502,7 @@ def manage_members():
                        count(l.id) borrowed, count(l.id)-count(l.returned) active
                 FROM users u LEFT JOIN access_state s ON u.id=s.id
                 LEFT JOIN loans l ON u.id=l.borrower
-                WHERE u.role IN ('student','faculty') GROUP BY u.rowid ORDER BY u.rowid DESC""")]
+                WHERE u.role IN ('student','faculty') GROUP BY u.id,s.blocked ORDER BY u.rowid DESC""")]
         db.execute('BEGIN IMMEDIATE')
         member=db.execute("SELECT id,role FROM users WHERE id=? AND role IN ('student','faculty')",
                           (request.form['id'],)).fetchone()
@@ -506,10 +524,10 @@ def manage_members():
                               FROM loans WHERE borrower=?''',(member['role'],uid))
                 db.execute('DELETE FROM loans WHERE borrower=?',(uid,))
                 db.execute('DELETE FROM users WHERE id=?',(uid,))
-                db.execute('INSERT OR REPLACE INTO storage_keys VALUES(?,?)',(uid,secrets.token_hex(12)))
+                db.execute('INSERT INTO storage_keys VALUES(?,?) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation',(uid,secrets.token_hex(12)))
             db.execute('''INSERT INTO access_state(id,blocked,version) VALUES(?,?,1)
-                       ON CONFLICT(id) DO UPDATE SET blocked=excluded.blocked,version=version+1''',
-                       (uid,action=='block'))
+                       ON CONFLICT(id) DO UPDATE SET blocked=excluded.blocked,version=access_state.version+1''',
+                       (uid,int(action=='block')))
         else:
             abort(400)
     return dict(ok=True)

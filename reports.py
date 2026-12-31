@@ -12,7 +12,7 @@ def snapshot(db,today):
     total,free=db.execute('SELECT count(*),coalesce(sum(available),0) FROM copies').fetchone()
     members=Counter(r[0] for r in db.execute('SELECT role FROM users'))
     blocked=db.execute('SELECT count(*) FROM access_state WHERE blocked=1').fetchone()[0]
-    active,late=db.execute('SELECT count(*),coalesce(sum(due<?),0) FROM loans WHERE returned IS NULL',
+    active,late=db.execute('SELECT count(*),coalesce(sum(CASE WHEN due<? THEN 1 ELSE 0 END),0) FROM loans WHERE returned IS NULL',
                            (today.isoformat(),)).fetchone()
     issues,returns=Counter(),Counter()
     for start,end in db.execute('SELECT issued,returned FROM loans UNION ALL SELECT issued,returned FROM past_loans'):

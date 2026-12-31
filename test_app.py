@@ -1,3 +1,7 @@
+import os
+# Never run destructive fixtures against a configured deployment database.
+for key in ("DATABASE_URL", "FOLIO_NEON", "FOLIO_PRODUCTION", "RENDER", "FOLIO_DATA_DIR", "FOLIO_ADMIN_PASSWORD"):
+    os.environ.pop(key, None)
 from app import app, Document, pymupdf, io
 import unittest
 

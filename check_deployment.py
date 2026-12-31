@@ -62,7 +62,7 @@ def authenticate(request,path,**fields):
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as folder:
-        env=dict(os.environ,FOLIO_PRODUCTION='1',FOLIO_DATA_DIR=folder,
+        env=dict(os.environ,DATABASE_URL='',FOLIO_NEON='0',FOLIO_PRODUCTION='1',FOLIO_DATA_DIR=folder,
                  SECRET_KEY=secrets.token_hex(32),FOLIO_ADMIN_PASSWORD=secrets.token_urlsafe(24))
         with server(env) as request:
             admin=authenticate(request,'/',role='admin',uid='mprasad',password=env['FOLIO_ADMIN_PASSWORD'])
