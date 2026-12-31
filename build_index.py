@@ -1,8 +1,8 @@
-import json
+from collection_data import records
 import numpy as np
 from semantic import encode
 labels=set()
-for isbn,title,author,pub,year,topics,refs,lccn,lc in json.load(open('catalog.json')):
+for isbn,title,author,pub,year,topics,refs,lccn,lc in records:
     labels.update(x.strip().lower() for x in [title,*topics,*refs])
 names=sorted(labels,key=lambda x:(len(x),x))
 encoded=[]

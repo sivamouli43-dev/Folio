@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 root=Path(__file__).parent
-records=json.loads((root/'catalog.json').read_text())
+records=json.loads((root/'catalog.json').read_text(encoding='utf-8'))
 sources={x[0]:x for x in records}
 
 def install(db):
